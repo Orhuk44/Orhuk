@@ -5,6 +5,7 @@ export const KINDS = {
   identity: { icon: "🪪", label: "Identité", plural: "Identités" },
   card: { icon: "💳", label: "Carte bancaire", plural: "Cartes bancaires" },
   note: { icon: "📝", label: "Note sécurisée", plural: "Notes sécurisées" },
+  ssh: { icon: "🗝️", label: "Clé SSH", plural: "Clés SSH" },
 };
 
 const PALETTE = ["#5b7cfa", "#e0605e", "#3fb27f", "#d9922e", "#a46ee0", "#2fa7c4", "#d65b9c", "#7f8c4d", "#c46b3c", "#4b8de0"];

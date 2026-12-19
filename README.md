@@ -11,7 +11,10 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, avec t
 - Codes 2FA de tes comptes affichés dans l'app.
 - Générateur de mots de passe et de phrases de passe (liste de 4096 mots français).
 - Copie avec **effacement automatique du presse-papier**, **verrouillage après inactivité**.
-- **Centre de sécurité** : score, mots de passe faibles, réutilisés, anciens.
+- **Centre de sécurité** : score, mots de passe faibles, réutilisés, anciens, et vérification des fuites (Have I Been Pwned, sans envoyer tes mots de passe).
+- Corbeille avec restauration, clés SSH, saisie automatique dans les applis Windows (**Ctrl+Alt+A**).
+- Verrouillage quand Windows se verrouille ou sort de veille ; icône dans la zone de notification ; lancement au démarrage (option) ; mode portable (`portable.txt` à côté de l'exe).
+- Android : captures d'écran bloquées dans l'app.
 - **Import** : Chrome / Edge / Firefox, Bitwarden (CSV/JSON), KeePass / KeePassXC (CSV/XML), CSV générique. Export CSV et sauvegarde chiffrée.
 - **Synchronisation** entre appareils via un dépôt GitHub privé (seul le fichier chiffré y est envoyé).
 - **Extension navigateur** (Chrome, Edge, Firefox) : remplissage automatique des connexions, remplissage des formulaires avec une identité, proposition d'enregistrer les nouveaux mots de passe.
@@ -38,6 +41,8 @@ Remplissage automatique : quand un seul compte correspond au site (domaine exact
 l'identifiant et le mot de passe sont remplis dès l'ouverture de la page. S'il y en a plusieurs, une icône 🛡
 apparaît dans le champ et un menu propose les comptes. Rien n'est jamais écrasé si tu as déjà tapé quelque chose.
 L'option se désactive dans les options de l'extension.
+
+Voir aussi la [feuille de route](ROADMAP.md).
 
 ## Développement
 ```

@@ -5,7 +5,7 @@
   import { KINDS, IDENTITY_FIELDS, emptyIdentity } from "./kinds.js";
 
   let { id, kind = "login", folders = [], defaultFolder = "", onSaved, onCancel } = $props();
-  let f = $state({ kind, title: "", username: "", password: "", urls: [""], notes: "", tags: [], folder: defaultFolder, totp: "", favorite: false, fields: [], identity: emptyIdentity() });
+  let f = $state({ kind, title: "", username: "", password: "", urls: [""], notes: "", tags: [], folder: defaultFolder, totp: "", favorite: false, fields: [], identity: emptyIdentity(), ssh_public_key: "" });
   let tagText = $state("");
   let show = $state(false);
   let err = $state("");
@@ -13,7 +13,7 @@
   onMount(async () => {
     if (id) {
       const e = await call("get_entry", { id });
-      f = { ...e, urls: e.urls.length ? e.urls : [""], totp: e.totp ?? "", identity: { ...emptyIdentity(), ...(e.identity ?? {}) } };
+      f = { ...e, urls: e.urls.length ? e.urls : [""], totp: e.totp ?? "", identity: { ...emptyIdentity(), ...(e.identity ?? {}) }, ssh_public_key: e.ssh_public_key ?? "" };
       tagText = e.tags.join(", ");
     }
   });
@@ -31,8 +31,9 @@
     const input = {
       kind: f.kind,
       title: f.title,
-      username: ["login", "card"].includes(f.kind) ? f.username : "",
-      password: ["login", "card"].includes(f.kind) ? f.password : "",
+      username: ["login", "card", "ssh"].includes(f.kind) ? f.username : "",
+      password: ["login", "card", "ssh"].includes(f.kind) ? f.password : "",
+      ssh_public_key: f.kind === "ssh" ? f.ssh_public_key : "",
       urls: ["login", "bookmark"].includes(f.kind) ? f.urls.map((u) => u.trim()).filter(Boolean) : [],
       folder: f.folder,
       identity: f.kind === "identity" ? f.identity : null,
@@ -75,6 +76,16 @@
         </div>
       {/each}
     </div>
+  {/if}
+
+  {#if f.kind === "ssh"}
+    <label for="sshuser">Utilisateur / hôte (ex. moi@serveur.fr)</label>
+    <input id="sshuser" bind:value={f.username} autocomplete="off" />
+    <label for="sshpub">Clé publique</label>
+    <textarea id="sshpub" class="mono" rows="3" bind:value={f.ssh_public_key} placeholder="ssh-ed25519 AAAA…"></textarea>
+    <label for="sshpriv">Clé privée</label>
+    <textarea id="sshpriv" class="mono" rows="6" bind:value={f.password} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" autocomplete="off"></textarea>
+    <p class="muted" style="font-size:12px">Ajoute la phrase de passe de la clé dans un champ personnalisé masqué.</p>
   {/if}
 
   {#if f.kind === "login" || f.kind === "card"}

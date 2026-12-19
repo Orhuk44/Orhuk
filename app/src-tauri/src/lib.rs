@@ -1,6 +1,8 @@
 //! Application Coffre-fort (Windows et Android).
 
+mod autotype;
 mod commands;
+mod winsys;
 #[cfg(desktop)]
 mod bridge;
 mod state;
@@ -11,12 +13,18 @@ use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        Some(vec!["--minimized"]),
+    ));
+    builder
         .setup(|app| {
-            let dir = app.path().app_data_dir()?;
+            let dir = data_dir(app)?;
             std::fs::create_dir_all(&dir)?;
             let state = AppState::new(dir);
             app.manage(state.clone());
@@ -25,6 +33,7 @@ pub fn run() {
             {
                 bridge::start(state, app.handle().clone());
                 register_global_shortcut(app)?;
+                build_tray(app)?;
             }
             Ok(())
         })
@@ -39,6 +48,10 @@ pub fn run() {
             commands::get_entry,
             commands::save_entry,
             commands::delete_entry,
+            commands::restore_entry,
+            commands::delete_forever,
+            commands::empty_trash,
+            commands::check_breaches,
             commands::totp_code,
             commands::copy_field,
             commands::copy_text,
@@ -63,6 +76,8 @@ pub fn run() {
             sync::sync_restore,
             bridge_commands::bridge_info,
             bridge_commands::bridge_new_token,
+            autotype::autotype_entry,
+            autotype::autotype_candidates,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Coffre-fort");
@@ -73,6 +88,7 @@ pub fn run() {
 fn register_global_shortcut(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
     let quick = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    let autotype = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
     app.handle().plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(move |app, shortcut, event| {
@@ -84,27 +100,97 @@ fn register_global_shortcut(app: &mut tauri::App) -> Result<(), Box<dyn std::err
                     }
                     let _ = app.emit("quick-search", ());
                 }
+                if shortcut == &autotype && event.state() == ShortcutState::Pressed {
+                    autotype::on_hotkey(app);
+                }
             })
             .build(),
     )?;
     // Si le raccourci est déjà pris par une autre appli, on continue sans lui.
     let _ = app.global_shortcut().register(quick);
+    let _ = app.global_shortcut().register(autotype);
     Ok(())
 }
 
 /// Verrouille le coffre après la durée d'inactivité réglée.
 fn start_auto_lock(app: tauri::AppHandle, state: AppState) {
-    std::thread::spawn(move || loop {
+    std::thread::spawn(move || {
+      let mut last_tick = std::time::SystemTime::now();
+      loop {
         std::thread::sleep(std::time::Duration::from_secs(2));
+        // Un saut d'horloge de plus de 20 s signifie que l'ordinateur sortait de veille.
+        let now = std::time::SystemTime::now();
+        let slept = now.duration_since(last_tick).map(|d| d.as_secs() > 20).unwrap_or(false);
+        last_tick = now;
         let idle = state.0.last_activity.lock().unwrap().elapsed().as_secs();
         let mut g = state.0.vault.lock().unwrap();
         let limit = g.as_ref().map(|v| v.data.settings.auto_lock_secs).unwrap_or(0);
-        if limit > 0 && idle >= limit as u64 && g.is_some() {
+        let idle_lock = limit > 0 && idle >= limit as u64;
+        let system_lock = g.is_some() && (slept || winsys::session_locked());
+        if (idle_lock || system_lock) && g.is_some() {
             *g = None;
             drop(g);
             let _ = app.emit("vault-locked", ());
         }
+      }
     });
+}
+
+/// Mode portable : si un fichier `portable.txt` est à côté de l'exécutable,
+/// le coffre est rangé dans un dossier `donnees` à côté de lui (clé USB).
+fn data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+        if exe_dir.join("portable.txt").exists() {
+            return Ok(exe_dir.join("donnees"));
+        }
+    }
+    Ok(app.path().app_data_dir()?)
+}
+
+/// Icône dans la zone de notification : ouvrir, verrouiller, quitter.
+#[cfg(desktop)]
+fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
+    let open = MenuItem::with_id(app, "open", "Ouvrir Coffre-fort", true, None::<&str>)?;
+    let lock = MenuItem::with_id(app, "lock", "Verrouiller", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &lock, &quit])?;
+    let show = |app: &tauri::AppHandle| {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    };
+    TrayIconBuilder::new()
+        .icon(app.default_window_icon().cloned().ok_or("icône manquante")?)
+        .tooltip("Coffre-fort")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "open" => show(app),
+            "lock" => {
+                let st = app.state::<AppState>();
+                *st.0.vault.lock().unwrap() = None;
+                let _ = app.emit("vault-locked", ());
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(move |tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
+                show(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    // Lancé au démarrage de Windows : on reste dans la zone de notification.
+    if std::env::args().any(|a| a == "--minimized") {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.hide();
+        }
+    }
+    Ok(())
 }
 
 /// Commandes de l'extension navigateur (inertes sur mobile).

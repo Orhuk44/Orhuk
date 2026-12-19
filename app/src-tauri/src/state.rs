@@ -12,6 +12,8 @@ pub struct Inner {
     pub last_activity: Mutex<Instant>,
     pub clipboard_gen: AtomicU64,
     pub failed_unlocks: AtomicU32,
+    /// Fenêtre où taper lors d'une saisie automatique (Windows).
+    pub autotype_target: Mutex<isize>,
 }
 
 #[derive(Clone)]
@@ -25,6 +27,7 @@ impl AppState {
             last_activity: Mutex::new(Instant::now()),
             clipboard_gen: AtomicU64::new(0),
             failed_unlocks: AtomicU32::new(0),
+            autotype_target: Mutex::new(0),
         }))
     }
 }

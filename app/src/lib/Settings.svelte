@@ -1,6 +1,7 @@
 <script>
   import { onMount } from "svelte";
   import { save, ask } from "@tauri-apps/plugin-dialog";
+  import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { call, notify, copyText } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
 
@@ -103,6 +104,19 @@
     if (p) { await call("export_backup", { path: p }); notify("Sauvegarde chiffrée créée"); }
   }
 
+  let autostart = $state(false);
+  onMount(async () => {
+    if (await call("is_desktop")) {
+      try { autostart = await isEnabled(); } catch {}
+    }
+  });
+  async function toggleAutostart() {
+    try {
+      if (autostart) await enable(); else await disable();
+      notify(autostart ? "Coffre-fort démarrera avec Windows (dans la zone de notification)" : "Démarrage automatique désactivé");
+    } catch (e) { notify(e, "error"); autostart = !autostart; }
+  }
+
   async function newToken() {
     await call("bridge_new_token");
     bridge = await call("bridge_info");
@@ -185,6 +199,19 @@
       {/if}
     </div>
   </section>
+
+  {#if desktop}
+    <section class="card">
+      <h3>Windows</h3>
+      <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" bind:checked={autostart} onchange={toggleAutostart} /> Lancer Coffre-fort au démarrage de Windows</label>
+      <p class="muted">Raccourcis disponibles partout :</p>
+      <ul class="muted">
+        <li><b>Ctrl+Maj+Espace</b> : afficher Coffre-fort et rechercher</li>
+        <li><b>Ctrl+Alt+A</b> : saisie automatique dans l'application active (identifiant, Tab, mot de passe, Entrée)</li>
+      </ul>
+      <p class="muted">Le coffre se verrouille aussi quand Windows se verrouille ou sort de veille. Mode portable (clé USB) : place un fichier <span class="mono">portable.txt</span> à côté de l'exe, le coffre sera rangé dans un dossier <span class="mono">donnees</span> à côté.</p>
+    </section>
+  {/if}
 
   {#if desktop && bridge}
     <section class="card">

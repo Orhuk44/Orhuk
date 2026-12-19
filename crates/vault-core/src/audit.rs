@@ -93,7 +93,7 @@ pub struct AuditReport {
 const YEAR_MS: i64 = 365 * 24 * 3600 * 1000;
 
 pub fn audit(v: &VaultData, now_ms: i64) -> AuditReport {
-    let logins: Vec<_> = v.entries.iter().filter(|e| e.kind == EntryKind::Login && !e.password.is_empty()).collect();
+    let logins: Vec<_> = v.active().filter(|e| e.kind == EntryKind::Login && !e.password.is_empty()).collect();
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for e in &logins {
         *counts.entry(e.password.as_str()).or_default() += 1;

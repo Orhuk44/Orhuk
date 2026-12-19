@@ -182,6 +182,7 @@ fn save_login(s: &Inner, body: &Value) -> (u16, Value) {
                 favorite: e.favorite,
                 fields: e.fields.clone(),
                 identity: e.identity.clone(),
+                ssh_public_key: e.ssh_public_key.clone(),
             };
             let _ = v.data.update(id, input);
         }

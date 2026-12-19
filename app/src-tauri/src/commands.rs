@@ -68,8 +68,14 @@ pub async fn unlock(state: State<'_, AppState>, password: String, totp_code: Opt
         let enc = s.read_file()?.ok_or("Aucun coffre")?;
         let res = enc.unlock(&password).and_then(|v| v.verify_totp(totp_code.as_deref()).map(|_| v));
         match res {
-            Ok(v) => {
+            Ok(mut v) => {
                 s.failed_unlocks.store(0, Ordering::SeqCst);
+                // Vide la corbeille des éléments de plus de 30 jours.
+                if v.data.purge_trash(30 * 24 * 3600 * 1000) > 0 {
+                    if let Ok(enc) = v.seal() {
+                        let _ = s.write_file(&enc);
+                    }
+                }
                 *s.vault.lock().unwrap() = Some(v);
                 s.touch();
                 Ok(())
@@ -132,7 +138,9 @@ pub struct Counts {
     pub identity: usize,
     pub card: usize,
     pub note: usize,
+    pub ssh: usize,
     pub favorite: usize,
+    pub trash: usize,
 }
 
 #[derive(Serialize)]
@@ -151,6 +159,7 @@ fn kind_name(k: &EntryKind) -> &'static str {
         EntryKind::Identity => "identity",
         EntryKind::Card => "card",
         EntryKind::Note => "note",
+        EntryKind::Ssh => "ssh",
     }
 }
 
@@ -165,14 +174,16 @@ pub fn list_entries(
 ) -> R<ListResult> {
     state.0.with_vault(|v| {
         let q = query.unwrap_or_default();
-        let mut counts = Counts { all: v.data.entries.len(), ..Default::default() };
-        for x in &v.data.entries {
+        let mut counts = Counts { all: v.data.active().count(), ..Default::default() };
+        counts.trash = v.data.entries.len() - counts.all;
+        for x in v.data.active() {
             match x.kind {
                 EntryKind::Login => counts.login += 1,
                 EntryKind::Bookmark => counts.bookmark += 1,
                 EntryKind::Identity => counts.identity += 1,
                 EntryKind::Card => counts.card += 1,
                 EntryKind::Note => counts.note += 1,
+                EntryKind::Ssh => counts.ssh += 1,
             }
             if x.favorite {
                 counts.favorite += 1;
@@ -183,8 +194,9 @@ pub fn list_entries(
             .entries
             .iter()
             .filter(|x| x.matches(&q))
+            .filter(|x| (kind.as_deref() == Some("trash")) == x.trashed.is_some())
             .filter(|x| match kind.as_deref() {
-                None | Some("") | Some("all") => true,
+                None | Some("") | Some("all") | Some("trash") => true,
                 Some("fav") => x.favorite,
                 Some(k) => kind_name(&x.kind) == k,
             })
@@ -197,8 +209,8 @@ pub fn list_entries(
             entries,
             tags: v.data.all_tags(),
             folders: v.data.all_folders(),
+            total: counts.all,
             counts,
-            total: v.data.entries.len(),
         })
     })
 }
@@ -237,9 +249,82 @@ pub fn save_entry(state: State<AppState>, id: Option<Uuid>, input: EntryInput) -
     })
 }
 
+/// Met à la corbeille.
 #[tauri::command]
 pub fn delete_entry(state: State<AppState>, id: Uuid) -> R<()> {
+    state.0.mutate(|v| v.data.trash(id).map_err(e))
+}
+
+#[tauri::command]
+pub fn restore_entry(state: State<AppState>, id: Uuid) -> R<()> {
+    state.0.mutate(|v| v.data.restore(id).map_err(e))
+}
+
+#[tauri::command]
+pub fn delete_forever(state: State<AppState>, id: Uuid) -> R<()> {
     state.0.mutate(|v| v.data.delete(id).map_err(e))
+}
+
+#[tauri::command]
+pub fn empty_trash(state: State<AppState>) -> R<usize> {
+    state.0.mutate(|v| Ok(v.data.purge_trash(0)))
+}
+
+/// Vérifie les mots de passe auprès de Have I Been Pwned par k-anonymat :
+/// seuls les 5 premiers caractères de l'empreinte SHA-1 sont envoyés.
+#[derive(Serialize)]
+pub struct Breach {
+    pub id: Uuid,
+    pub title: String,
+    pub count: u64,
+}
+
+#[tauri::command]
+pub async fn check_breaches(state: State<'_, AppState>) -> R<Vec<Breach>> {
+    use sha1::{Digest, Sha1};
+    use std::collections::HashMap;
+    let items: Vec<(Uuid, String, String)> = state.0.with_vault(|v| {
+        Ok(v.data
+            .active()
+            .filter(|x| x.kind == EntryKind::Login && !x.password.is_empty())
+            .map(|x| (x.id, x.title.clone(), format!("{:X}", Sha1::digest(x.password.as_bytes()))))
+            .collect())
+    })?;
+    let mut by_prefix: HashMap<String, Vec<(Uuid, String, String)>> = HashMap::new();
+    for (id, title, hash) in items {
+        by_prefix.entry(hash[..5].to_string()).or_default().push((id, title, hash[5..].to_string()));
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("coffre-fort")
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(e)?;
+    let mut out = Vec::new();
+    for (prefix, group) in by_prefix {
+        let body = client
+            .get(format!("https://api.pwnedpasswords.com/range/{prefix}"))
+            .header("Add-Padding", "true")
+            .send()
+            .await
+            .map_err(|err| format!("Have I Been Pwned injoignable : {err}"))?
+            .text()
+            .await
+            .map_err(e)?;
+        let counts: HashMap<&str, u64> = body
+            .lines()
+            .filter_map(|l| l.trim().split_once(':'))
+            .map(|(suffix, n)| (suffix, n.parse().unwrap_or(0)))
+            .collect();
+        for (id, title, suffix) in group {
+            if let Some(&n) = counts.get(suffix.as_str()) {
+                if n > 0 {
+                    out.push(Breach { id, title, count: n });
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b.count.cmp(&a.count));
+    Ok(out)
 }
 
 #[tauri::command]

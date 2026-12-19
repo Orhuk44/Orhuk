@@ -14,6 +14,7 @@ pub enum EntryKind {
     Card,
     Identity,
     Bookmark,
+    Ssh,
 }
 
 /// Identité utilisée pour remplir les formulaires (inscription, livraison…).
@@ -77,6 +78,12 @@ pub struct Entry {
     pub fields: Vec<CustomField>,
     #[serde(default)]
     pub identity: Option<Identity>,
+    /// Clé SSH : clé publique (la clé privée est dans `password`, la phrase de passe dans un champ).
+    #[serde(default)]
+    pub ssh_public_key: String,
+    /// Date de mise à la corbeille (None = entrée active).
+    #[serde(default)]
+    pub trashed: Option<i64>,
     #[serde(default)]
     pub history: Vec<PasswordHistoryItem>,
     pub created: i64,
@@ -125,6 +132,8 @@ pub struct EntryInput {
     pub fields: Vec<CustomField>,
     #[serde(default)]
     pub identity: Option<Identity>,
+    #[serde(default)]
+    pub ssh_public_key: String,
 }
 
 fn clean_folder(f: &str) -> String {
@@ -159,6 +168,8 @@ impl Entry {
             favorite: input.favorite,
             fields: input.fields,
             identity: input.identity,
+            ssh_public_key: input.ssh_public_key.trim().to_string(),
+            trashed: None,
             history: Vec::new(),
             created: now,
             modified: now,
@@ -187,6 +198,7 @@ impl Entry {
         self.tags = clean_tags(input.tags);
         self.folder = clean_folder(&input.folder);
         self.identity = input.identity;
+        self.ssh_public_key = input.ssh_public_key.trim().to_string();
         self.totp = input.totp.filter(|t| !t.trim().is_empty());
         self.favorite = input.favorite;
         self.fields = input.fields;
@@ -289,6 +301,23 @@ impl VaultData {
         Ok(e)
     }
 
+    /// Met l'entrée à la corbeille (restaurable).
+    pub fn trash(&mut self, id: Uuid) -> crate::Result<()> {
+        let e = self.entries.iter_mut().find(|e| e.id == id).ok_or(crate::Error::NotFound)?;
+        let now = now_ms();
+        e.trashed = Some(now);
+        e.modified = now;
+        Ok(())
+    }
+
+    pub fn restore(&mut self, id: Uuid) -> crate::Result<()> {
+        let e = self.entries.iter_mut().find(|e| e.id == id).ok_or(crate::Error::NotFound)?;
+        e.trashed = None;
+        e.modified = now_ms();
+        Ok(())
+    }
+
+    /// Suppression définitive (laisse une trace pour la synchro).
     pub fn delete(&mut self, id: Uuid) -> crate::Result<()> {
         let pos = self.entries.iter().position(|e| e.id == id).ok_or(crate::Error::NotFound)?;
         self.entries.remove(pos);
@@ -296,10 +325,30 @@ impl VaultData {
         Ok(())
     }
 
+    /// Vide la corbeille des entrées plus vieilles que `max_age_ms` (0 = tout).
+    pub fn purge_trash(&mut self, max_age_ms: i64) -> usize {
+        let now = now_ms();
+        let ids: Vec<Uuid> = self
+            .entries
+            .iter()
+            .filter(|e| e.trashed.is_some_and(|t| now - t >= max_age_ms))
+            .map(|e| e.id)
+            .collect();
+        for id in &ids {
+            let _ = self.delete(*id);
+        }
+        ids.len()
+    }
+
+    /// Entrées actives (hors corbeille).
+    pub fn active(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(|e| e.trashed.is_none())
+    }
+
     /// Tous les dossiers, y compris les dossiers parents implicites.
     pub fn all_folders(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        for e in &self.entries {
+        for e in self.active() {
             let parts: Vec<&str> = e.folder.split('/').filter(|p| !p.is_empty()).collect();
             for i in 1..=parts.len() {
                 out.push(parts[..i].join("/"));
@@ -317,21 +366,19 @@ impl VaultData {
         if host.is_empty() {
             return Vec::new();
         }
-        self.entries
-            .iter()
+        self.active()
             .filter(|e| e.domains().iter().any(|d| host == *d || host.ends_with(&format!(".{d}"))))
             .collect()
     }
 
     pub fn all_tags(&self) -> Vec<String> {
-        clean_tags(self.entries.iter().flat_map(|e| e.tags.clone()).collect())
+        clean_tags(self.active().flat_map(|e| e.tags.clone()).collect())
     }
 
     /// Entrées dont une URL correspond au domaine donné (ou à un parent).
     pub fn for_domain(&self, host: &str) -> Vec<&Entry> {
         let host = host.trim_start_matches("www.").to_lowercase();
-        self.entries
-            .iter()
+        self.active()
             .filter(|e| {
                 e.domains()
                     .iter()
@@ -374,7 +421,12 @@ mod tests {
         assert_eq!(v.for_domain_strict("login.mail.example.com").len(), 1);
         assert_eq!(v.for_domain_strict("example.com").len(), 0);
         assert_eq!(v.for_domain_strict("mail.example.com.evil.net").len(), 0);
-        v.delete(id).unwrap();
+        v.trash(id).unwrap();
+        assert_eq!(v.for_domain("mail.example.com").len(), 0);
+        v.restore(id).unwrap();
+        assert_eq!(v.for_domain("mail.example.com").len(), 1);
+        v.trash(id).unwrap();
+        assert_eq!(v.purge_trash(0), 1);
         assert_eq!(v.entries.len(), 1);
         assert_eq!(v.tombstones.len(), 1);
     }

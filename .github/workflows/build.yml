@@ -82,6 +82,24 @@ jobs:
       - name: Projet Android
         working-directory: app
         run: npx tauri android init --ci
+      - name: Bloquer les captures d'écran (FLAG_SECURE)
+        run: |
+          F=$(find app/src-tauri/gen/android -name MainActivity.kt | head -1)
+          PKG=$(grep -m1 '^package ' "$F")
+          cat > "$F" <<KT
+          $PKG
+
+          import android.os.Bundle
+          import android.view.WindowManager
+
+          class MainActivity : TauriActivity() {
+            override fun onCreate(savedInstanceState: Bundle?) {
+              super.onCreate(savedInstanceState)
+              window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+            }
+          }
+          KT
+          cat "$F"
       - name: Build APK
         working-directory: app
         run: npx tauri android build --apk --target aarch64 armv7

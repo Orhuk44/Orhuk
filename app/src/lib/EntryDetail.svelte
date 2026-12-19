@@ -5,7 +5,7 @@
   import Strength from "./Strength.svelte";
   import { KINDS, IDENTITY_FIELDS, avatarColor, initial } from "./kinds.js";
 
-  let { id, onEdit, onDeleted, onBack, onOpen } = $props();
+  let { id, trashed = false, onEdit, onDeleted, onBack, onOpen } = $props();
   let entry = $state(null);
   let reveal = $state(false);
   let showHistory = $state(false);
@@ -24,9 +24,19 @@
   }
 
   async function del() {
-    if (await ask(`Supprimer « ${entry.title} » ?`, { title: "Confirmer", kind: "warning", okLabel: "Supprimer", cancelLabel: "Annuler" })) {
-      await call("delete_entry", { id });
-      notify("Entrée supprimée");
+    await call("delete_entry", { id });
+    notify("Mis à la corbeille");
+    onDeleted();
+  }
+  async function restore() {
+    await call("restore_entry", { id });
+    notify("Restauré");
+    onDeleted();
+  }
+  async function destroy() {
+    if (await ask(`Supprimer définitivement « ${entry.title} » ?`, { title: "Confirmer", kind: "warning", okLabel: "Supprimer", cancelLabel: "Annuler" })) {
+      await call("delete_forever", { id });
+      notify("Supprimé définitivement");
       onDeleted();
     }
   }
@@ -46,12 +56,34 @@
       </div>
     </div>
     <div class="row" style="margin-bottom:14px;flex-wrap:wrap">
-      {#if entry.urls.length && (entry.kind === "login" || entry.kind === "bookmark")}
-        <button class="primary" onclick={onOpen}>↗ Ouvrir{entry.kind === "login" ? " et remplir" : ""}</button>
+      {#if trashed}
+        <button class="primary" onclick={restore}>↩ Restaurer</button>
+        <button class="danger" onclick={destroy}>Supprimer définitivement</button>
+      {:else}
+        {#if entry.urls.length && (entry.kind === "login" || entry.kind === "bookmark")}
+          <button class="primary" onclick={onOpen}>↗ Ouvrir{entry.kind === "login" ? " et remplir" : ""}</button>
+        {/if}
+        <button onclick={onEdit}>Modifier</button>
+        <button class="danger" onclick={del}>🗑️ Corbeille</button>
       {/if}
-      <button onclick={onEdit}>Modifier</button>
-      <button class="danger" onclick={del}>Supprimer</button>
     </div>
+
+    {#if entry.kind === "ssh"}
+      {#if entry.ssh_public_key}
+        <div class="field">
+          <div class="k">Clé publique</div>
+          <div class="row"><span class="grow mono small">{entry.ssh_public_key}</span><button class="icon" onclick={() => copyText(entry.ssh_public_key, "Clé publique copiée")}>Copier</button></div>
+        </div>
+      {/if}
+      {#if entry.password}
+        <div class="field">
+          <div class="k">Clé privée</div>
+          <div class="row"><span class="grow mono small">{reveal ? entry.password : "-----BEGIN … (masquée)"}</span>
+          <button class="icon" onclick={() => (reveal = !reveal)}>{reveal ? "Masquer" : "Afficher"}</button>
+          <button class="icon" onclick={() => copy(id, "password", "Clé privée")}>Copier</button></div>
+        </div>
+      {/if}
+    {/if}
 
     {#if entry.identity}
       {#each IDENTITY_FIELDS.filter(([k]) => entry.identity[k]) as [k, l]}
@@ -64,12 +96,12 @@
 
     {#if entry.username}
       <div class="field">
-        <div class="k">Identifiant</div>
+        <div class="k">{entry.kind === "ssh" ? "Utilisateur / hôte" : entry.kind === "card" ? "Titulaire" : "Identifiant"}</div>
         <div class="row"><span class="grow mono">{entry.username}</span><button class="icon" onclick={() => copy(id, "username", "Identifiant")}>Copier</button></div>
       </div>
     {/if}
 
-    {#if entry.password}
+    {#if entry.password && entry.kind !== "ssh"}
       <div class="field">
         <div class="k">{entry.kind === "card" ? "Numéro" : "Mot de passe"}</div>
         <div class="row">
@@ -137,6 +169,7 @@
   .avatar { width: 44px; height: 44px; border-radius: 11px; display: grid; place-items: center; font-weight: 700; font-size: 19px; color: #fff; flex: none; }
   .field { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 8px; }
   .k { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .small { font-size: 11px; white-space: pre-wrap; max-height: 120px; overflow: auto; }
   .totp { font-size: 22px; letter-spacing: .1em; color: var(--accent); }
   .notes { white-space: pre-wrap; user-select: text; line-height: 1.5; }
   a { color: var(--accent); text-decoration: none; }

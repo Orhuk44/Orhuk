@@ -127,6 +127,7 @@ fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
             "card" => EntryKind::Card,
             "identity" => EntryKind::Identity,
             "bookmark" => EntryKind::Bookmark,
+            "ssh" => EntryKind::Ssh,
             _ => EntryKind::Login,
         };
         let tags = get(c.tags).split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect();
@@ -155,6 +156,7 @@ fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
             favorite: matches!(get(c.favorite).as_str(), "1" | "true" | "True"),
             fields,
             identity: None,
+            ssh_public_key: String::new(),
         });
     }
     Ok((out, format.into()))
@@ -256,6 +258,7 @@ fn parse_bitwarden_json(content: &str) -> Result<Vec<EntryInput>> {
             tags: Vec::new(),
             folder,
             identity,
+            ssh_public_key: String::new(),
             totp: Some(s(&login, "totp")).filter(|t| !t.is_empty()),
             favorite: it.get("favorite").and_then(|f| f.as_bool()).unwrap_or(false),
             fields,
@@ -354,13 +357,14 @@ pub fn export_csv(v: &VaultData) -> Result<String> {
     let mut w = csv::Writer::from_writer(Vec::new());
     w.write_record(["type", "name", "username", "password", "url", "notes", "totp", "tags", "folder", "favorite"])
         .map_err(|e| Error::Import(e.to_string()))?;
-    for e in &v.entries {
+    for e in v.active() {
         let kind = match e.kind {
             EntryKind::Login => "login",
             EntryKind::Note => "note",
             EntryKind::Card => "card",
             EntryKind::Identity => "identity",
             EntryKind::Bookmark => "bookmark",
+            EntryKind::Ssh => "ssh",
         };
         w.write_record([
             kind,

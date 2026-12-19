@@ -1,6 +1,7 @@
 <script>
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
+  import { ask } from "@tauri-apps/plugin-dialog";
   import { call, notify, copy } from "../api.svelte.js";
   import EntryDetail from "./EntryDetail.svelte";
   import EntryEditor from "./EntryEditor.svelte";
@@ -80,7 +81,8 @@
       setTimeout(() => searchEl?.focus(), 50);
     });
     const un2 = listen("vault-changed", load);
-    return () => { un.then((f) => f()); un2.then((f) => f()); };
+    const un3 = listen("autotype-choose", (ev) => (autotype = { ...ev.payload, query: "" }));
+    return () => { un.then((f) => f()); un2.then((f) => f()); un3.then((f) => f()); };
   });
 
   $effect(() => {
@@ -94,6 +96,28 @@
     menuOpen = false;
     selected = null;
     editing = null;
+  }
+
+  async function emptyTrash() {
+    if (!(await ask("Supprimer définitivement tout le contenu de la corbeille ?", { title: "Vider la corbeille", kind: "warning", okLabel: "Vider", cancelLabel: "Annuler" }))) return;
+    const n = await call("empty_trash");
+    notify(`${n} élément(s) supprimé(s) définitivement`);
+    selected = null;
+    changed();
+  }
+
+  // Saisie automatique (Ctrl+Alt+A) : choix de l'entrée quand il y a un doute.
+  let autotype = $state(null); // { window_title, candidates, query }
+  let atResults = $state([]);
+  $effect(() => {
+    if (!autotype) return;
+    const q = autotype.query;
+    if (!q && autotype.candidates.length) { atResults = autotype.candidates; return; }
+    call("list_entries", { query: q, kind: "login" }).then((r) => (atResults = r.entries.slice(0, 8)));
+  });
+  async function doAutotype(id) {
+    autotype = null;
+    try { await call("autotype_entry", { id }); } catch (e) { notify(e, "error"); }
   }
 
   function setLayout(l) {
@@ -126,6 +150,7 @@
     filter.folder ? leaf(filter.folder)
       : filter.tag ? `#${filter.tag}`
       : filter.kind === "fav" ? "Favoris"
+      : filter.kind === "trash" ? "Corbeille"
       : filter.kind === "all" ? "Tout le coffre"
       : KINDS[filter.kind]?.plural,
   );
@@ -148,6 +173,10 @@
         <span>{d.icon} {d.plural}</span><em>{list.counts[k] ?? 0}</em>
       </button>
     {/each}
+
+    <button class="nav" class:on={view === "entries" && filter.kind === "trash"} onclick={() => pick("trash")}>
+      <span>🗑️ Corbeille</span><em>{list.counts.trash ?? 0}</em>
+    </button>
 
     {#if list.folders.length}
       <h3>Dossiers</h3>
@@ -206,12 +235,18 @@
 
       <div class="heading">
         <h2>{title}</h2>
-        <span class="muted">{list.entries.length} élément{list.entries.length > 1 ? "s" : ""}</span>
+        <span class="muted grow">{list.entries.length} élément{list.entries.length > 1 ? "s" : ""}</span>
+        {#if filter.kind === "trash" && list.entries.length}
+          <button class="danger" onclick={emptyTrash}>Vider la corbeille</button>
+        {/if}
       </div>
+      {#if filter.kind === "trash"}<p class="muted hint">Les éléments de la corbeille sont supprimés définitivement après 30 jours.</p>{/if}
 
       {#if list.entries.length === 0}
         <div class="empty muted">
-          {#if list.total === 0}
+          {#if filter.kind === "trash"}
+            La corbeille est vide.
+          {:else if list.total === 0}
             <div style="font-size:42px">🗝️</div>
             <p>Ton coffre est vide.</p>
             <p>Ajoute une connexion avec <b>+ Nouveau</b>, ou importe tes mots de passe depuis Chrome, Bitwarden ou KeePass dans <b>Réglages</b>.</p>
@@ -230,10 +265,10 @@
               <div class="ts muted">{e.username || e.url || KINDS[e.kind]?.label}</div>
               {#if e.favorite}<span class="star">★</span>{/if}
               <div class="actions">
-                {#if e.url && (e.kind === "login" || e.kind === "bookmark")}
+                {#if filter.kind !== "trash" && e.url && (e.kind === "login" || e.kind === "bookmark")}
                   <button class="icon" title="Ouvrir le site (l'extension remplit)" onclick={(x) => openUrl(x, e.id)}>↗ Ouvrir</button>
                 {/if}
-                {#if e.kind === "login"}
+                {#if filter.kind !== "trash" && e.kind === "login"}
                   <button class="icon" title="Copier le mot de passe" onclick={(x) => { x.stopPropagation(); copy(e.id, "password", "Mot de passe"); }}>🔑</button>
                 {/if}
               </div>
@@ -287,6 +322,7 @@
         {#key selected}
           <EntryDetail
             id={selected}
+            trashed={filter.kind === "trash"}
             onEdit={() => (editing = { id: selected })}
             onDeleted={() => { selected = null; changed(); }}
             onBack={() => (selected = null)}
@@ -298,7 +334,32 @@
   {/if}
 </div>
 
+{#if autotype}
+  <div class="modal-bg" role="presentation" onclick={() => (autotype = null)}>
+    <div class="modal card" role="dialog" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (autotype = null)}>
+      <h2>⌨️ Saisie automatique</h2>
+      <p class="muted">Fenêtre : <b>{autotype.window_title || "inconnue"}</b>. Choisis le compte à taper (identifiant, Tab, mot de passe, Entrée).</p>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input placeholder="Rechercher un compte…" bind:value={autotype.query} autofocus />
+      <div style="margin-top:8px">
+        {#each atResults as c}
+          <button class="pick" onclick={() => doAutotype(c.id)}>
+            <span class="avatar sm" style="background:{avatarColor(c.title)}">{initial(c.title)}</span>
+            <span class="grow"><b>{c.title}</b><br /><span class="muted">{c.username}</span></span>
+          </button>
+        {:else}
+          <p class="muted">Aucun compte trouvé.</p>
+        {/each}
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
+  .modal-bg { position: fixed; inset: 0; background: #000a; display: grid; place-items: center; z-index: 50; }
+  .modal { width: min(460px, 92vw); }
+  .pick { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 4px; background: var(--bg); }
+  .hint { padding: 0 22px; margin: 0; font-size: 12px; }
   .layout { display: grid; grid-template-columns: 232px 1fr auto; height: 100%; }
   .side { background: var(--bg2); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
   .brand { font-weight: 700; font-size: 17px; padding: 4px 10px 16px; display: flex; gap: 8px; align-items: center; }

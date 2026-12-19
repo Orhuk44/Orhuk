@@ -5,6 +5,11 @@
   let { onOpen } = $props();
   let r = $state(null);
   let tab = $state("all");
+  let breaches = $state(null), checking = $state(false), breachErr = $state("");
+  async function checkBreaches() {
+    checking = true; breachErr = "";
+    try { breaches = await call("check_breaches"); } catch (e) { breachErr = e; } finally { checking = false; }
+  }
   onMount(async () => (r = await call("run_audit")));
 
   const color = (s) => (s >= 80 ? "var(--ok)" : s >= 50 ? "var(--warn)" : "var(--danger)");
@@ -41,6 +46,27 @@
     <div class="card stat"><div class="n">{r.no_2fa}</div><div class="muted">Sans code 2FA enregistré</div></div>
   </div>
 
+  <h3>Fuites de données</h3>
+  <div class="card breach">
+    <p class="muted">Compare tes mots de passe aux bases de mots de passe piratés de Have I Been Pwned. Seuls les 5 premiers caractères d'une empreinte de chaque mot de passe sont envoyés : le mot de passe lui-même ne quitte jamais ton appareil.</p>
+    <button class="primary" onclick={checkBreaches} disabled={checking}>{checking ? "Vérification…" : "Vérifier les fuites"}</button>
+    {#if breachErr}<div class="error">{breachErr}</div>{/if}
+    {#if breaches}
+      {#if breaches.length === 0}
+        <p style="color:var(--ok)">✅ Aucun de tes mots de passe n'apparaît dans une fuite connue.</p>
+      {:else}
+        <p style="color:var(--danger)">⚠️ {breaches.length} mot(s) de passe trouvé(s) dans des fuites : change-les en priorité.</p>
+        {#each breaches as b}
+          <button class="issue" onclick={() => onOpen(b.id)}>
+            <span class="av" style="background:{avatarColor(b.title)}">{initial(b.title)}</span>
+            <span class="grow">{b.title}</span>
+            <span class="tag" style="color:var(--danger)">vu {b.count.toLocaleString("fr-FR")} fois</span>
+          </button>
+        {/each}
+      {/if}
+    {/if}
+  </div>
+
   <h3>À corriger</h3>
   {#each shown as i}
     <button class="issue" onclick={() => onOpen(i.id)}>
@@ -62,6 +88,8 @@
   .stat { text-align: center; padding: 14px; cursor: pointer; }
   .stat.on { border-color: var(--accent); }
   .n { font-size: 28px; font-weight: 700; }
+  .breach { max-width: 820px; box-sizing: border-box; }
+  .breach p { line-height: 1.5; margin-top: 0; }
   .issue { width: 100%; max-width: 820px; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 6px; background: var(--bg2); }
   .av { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; }
   @media (max-width: 600px) { .hero { flex-direction: column; text-align: center; } }

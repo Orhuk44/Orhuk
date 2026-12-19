@@ -7,15 +7,15 @@ Légende : ✅ fait · 🚧 en cours · ⬜ à faire · 🔑 demande un service 
 - ✅ 0.2 Remplissage automatique dans le navigateur (choix du compte si plusieurs)
 - ✅ 0.3 Interface par catégories façon RoboForm : connexions, signets, identités, cartes, notes ; dossiers ; tuiles/liste ; « Ouvrir et remplir » ; centre de sécurité ; identités dans les formulaires web ; proposition d'enregistrer les nouveaux mots de passe ; recherche rapide globale Ctrl+Maj+Espace ; champs personnalisés par entrée
 
-## 0.4 Confort et protection (🚧)
-- 🚧 Corbeille avec restauration (vidée après 30 jours)
-- 🚧 Verrouillage quand Windows se verrouille ou se met en veille
-- 🚧 Saisie automatique (auto-type) dans les applis Windows : Ctrl+Alt+A
-- 🚧 Clés SSH (stockage, copie de la clé publique)
-- 🚧 Vérification des fuites de mots de passe (Have I Been Pwned, k-anonymat : le mot de passe ne quitte jamais l'appareil)
-- 🚧 Blocage des captures d'écran sur Android
-- 🚧 Mode portable : coffre rangé à côté de l'exe s'il y a un fichier `portable.txt`
-- 🚧 Icône dans la zone de notification (ouvrir, verrouiller, quitter) et lancement au démarrage de Windows (option)
+## 0.4 Confort et protection ✅
+- ✅ Corbeille avec restauration (vidée après 30 jours)
+- ✅ Verrouillage quand Windows se verrouille ou se met en veille
+- ✅ Saisie automatique (auto-type) dans les applis Windows : Ctrl+Alt+A
+- ✅ Clés SSH (stockage, copie de la clé publique)
+- ✅ Vérification des fuites de mots de passe (Have I Been Pwned, k-anonymat : le mot de passe ne quitte jamais l'appareil)
+- ✅ Blocage des captures d'écran sur Android
+- ✅ Mode portable : coffre rangé à côté de l'exe s'il y a un fichier `portable.txt`
+- ✅ Icône dans la zone de notification (ouvrir, verrouiller, quitter) et lancement au démarrage de Windows (option)
 
 ## 0.5 Android et appareils
 - ⬜ Service de remplissage automatique Android (applis et Chrome)

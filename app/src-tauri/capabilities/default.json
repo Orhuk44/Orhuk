@@ -9,6 +9,9 @@
     "dialog:allow-save",
     "dialog:allow-ask",
     "dialog:allow-message",
-    "opener:default"
+    "opener:default",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled"
   ]
 }
