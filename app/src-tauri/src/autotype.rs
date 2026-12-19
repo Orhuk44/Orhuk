@@ -81,6 +81,7 @@ pub fn on_hotkey(app: &AppHandle) {
         }
         other => {
             // Coffre verrouillé, aucun ou plusieurs comptes : on demande dans l'app.
+            #[cfg(desktop)]
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.show();
@@ -101,6 +102,7 @@ pub fn autotype_entry(app: AppHandle, state: State<AppState>, id: Uuid) -> Resul
     if target == 0 {
         return Err("Aucune fenêtre cible".into());
     }
+    #[cfg(desktop)]
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.minimize();
     }
