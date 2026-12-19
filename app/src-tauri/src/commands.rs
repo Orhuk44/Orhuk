@@ -261,6 +261,12 @@ pub fn import_file(state: State<AppState>, path: String) -> R<ImportResult> {
     state.0.mutate(|v| import::import_into(&mut v.data, &content).map_err(e))
 }
 
+/// Import depuis un contenu déjà lu par l'interface (utile sur Android).
+#[tauri::command]
+pub fn import_text(state: State<AppState>, content: String) -> R<ImportResult> {
+    state.0.mutate(|v| import::import_into(&mut v.data, &content).map_err(e))
+}
+
 #[tauri::command]
 pub fn export_csv(state: State<AppState>, path: String) -> R<()> {
     let csv = state.0.with_vault(|v| import::export_csv(&v.data).map_err(e))?;

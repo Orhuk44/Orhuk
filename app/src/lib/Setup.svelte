@@ -1,0 +1,67 @@
+<script>
+  import { call } from "../api.svelte.js";
+  import Strength from "./Strength.svelte";
+  let { onDone } = $props();
+
+  let mode = $state("create");
+  let pw = $state(""), pw2 = $state(""), err = $state(""), busy = $state(false);
+  let repo = $state(""), path = $state("coffre.cfv"), token = $state(""), totp = $state("");
+
+  async function create(e) {
+    e.preventDefault();
+    err = "";
+    if (pw !== pw2) return (err = "Les deux mots de passe ne correspondent pas");
+    busy = true;
+    try {
+      await call("create_vault", { password: pw });
+      onDone();
+    } catch (x) { err = x; } finally { busy = false; }
+  }
+
+  async function restore(e) {
+    e.preventDefault();
+    err = ""; busy = true;
+    try {
+      await call("sync_restore", { repo, path, token, password: pw, totpCode: totp || null });
+      onDone();
+    } catch (x) { err = x; } finally { busy = false; }
+  }
+</script>
+
+<div class="center">
+  <div class="card" style="width:min(440px,100%)">
+    <h1>Coffre-fort</h1>
+    <p class="muted">Tes mots de passe, chiffrés sur ton appareil.</p>
+    <div class="row" style="margin:16px 0 4px">
+      <button class:primary={mode === "create"} onclick={() => (mode = "create")}>Nouveau coffre</button>
+      <button class:primary={mode === "restore"} onclick={() => (mode = "restore")}>Récupérer depuis GitHub</button>
+    </div>
+
+    {#if mode === "create"}
+      <form onsubmit={create}>
+        <label for="pw">Mot de passe maître (10 caractères minimum)</label>
+        <input id="pw" type="password" bind:value={pw} autocomplete="new-password" />
+        <Strength password={pw} />
+        <label for="pw2">Confirmer</label>
+        <input id="pw2" type="password" bind:value={pw2} autocomplete="new-password" />
+        <p class="muted" style="font-size:12px">Il n'existe aucun moyen de récupérer ce mot de passe s'il est perdu. Note-le en lieu sûr.</p>
+        <button class="primary" style="width:100%" disabled={busy}>{busy ? "Création…" : "Créer le coffre"}</button>
+      </form>
+    {:else}
+      <form onsubmit={restore}>
+        <label for="repo">Dépôt GitHub privé (propriétaire/nom)</label>
+        <input id="repo" bind:value={repo} placeholder="Orhuk44/coffre-sync" />
+        <label for="path">Fichier dans le dépôt</label>
+        <input id="path" bind:value={path} />
+        <label for="tok">Jeton GitHub</label>
+        <input id="tok" type="password" bind:value={token} placeholder="github_pat_…" />
+        <label for="rpw">Mot de passe maître</label>
+        <input id="rpw" type="password" bind:value={pw} />
+        <label for="rtotp">Code 2FA (si activée)</label>
+        <input id="rtotp" bind:value={totp} inputmode="numeric" maxlength="8" />
+        <button class="primary" style="width:100%;margin-top:16px" disabled={busy}>{busy ? "Récupération…" : "Récupérer"}</button>
+      </form>
+    {/if}
+    {#if err}<div class="error">{err}</div>{/if}
+  </div>
+</div>

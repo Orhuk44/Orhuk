@@ -1,0 +1,209 @@
+<script>
+  import { onMount } from "svelte";
+  import { save, ask } from "@tauri-apps/plugin-dialog";
+  import { call, notify, copyText } from "../api.svelte.js";
+  import Strength from "./Strength.svelte";
+
+  let { onChanged } = $props();
+  let s = $state(null);
+  let desktop = $state(true);
+  let lockSecs = $state(300), clipSecs = $state(20);
+
+  // 2FA
+  let setup = $state(null), setupCode = $state(""), disableCode = $state("");
+  // Mot de passe maître
+  let cur = $state(""), np = $state(""), np2 = $state("");
+  // Synchro
+  let repo = $state(""), path = $state("coffre.cfv"), token = $state(""), syncBusy = $state(false);
+  // Extension
+  let bridge = $state(null);
+
+  async function load() {
+    s = await call("get_settings");
+    lockSecs = s.auto_lock_secs;
+    clipSecs = s.clipboard_clear_secs;
+    repo = s.sync_repo ?? "";
+    path = s.sync_path ?? "coffre.cfv";
+    desktop = await call("is_desktop");
+    if (desktop) bridge = await call("bridge_info");
+  }
+  onMount(load);
+
+  async function saveTimers() {
+    s = await call("set_timers", { autoLockSecs: Number(lockSecs), clipboardClearSecs: Number(clipSecs) });
+    notify("Réglages enregistrés");
+    onChanged();
+  }
+
+  async function begin2fa() {
+    setup = await call("totp_setup_begin");
+    setupCode = "";
+  }
+  async function confirm2fa() {
+    try {
+      await call("totp_setup_confirm", { secret: setup.secret, code: setupCode });
+      setup = null;
+      notify("2FA activée : le code sera demandé à chaque déverrouillage");
+      await load(); onChanged();
+    } catch (e) { notify(e, "error"); }
+  }
+  async function disable2fa() {
+    try {
+      await call("totp_disable", { code: disableCode });
+      disableCode = "";
+      notify("2FA désactivée");
+      await load(); onChanged();
+    } catch (e) { notify(e, "error"); }
+  }
+
+  async function changePw() {
+    if (np !== np2) return notify("Les deux mots de passe ne correspondent pas", "error");
+    try {
+      await call("change_master_password", { current: cur, newPassword: np });
+      cur = np = np2 = "";
+      notify("Mot de passe maître changé");
+      onChanged();
+    } catch (e) { notify(e, "error"); }
+  }
+
+  async function configureSync() {
+    syncBusy = true;
+    try {
+      const r = await call("sync_configure", { repo, path, token });
+      token = "";
+      notify(r.created_remote ? "Synchro activée : coffre envoyé sur GitHub" : "Synchro activée et fusionnée");
+      await load(); onChanged();
+    } catch (e) { notify(e, "error"); } finally { syncBusy = false; }
+  }
+  async function disableSync() {
+    await call("sync_disable");
+    notify("Synchro désactivée (le fichier reste sur GitHub)");
+    await load(); onChanged();
+  }
+
+  let fileInput;
+  async function doImport(ev) {
+    const file = ev.currentTarget.files?.[0];
+    ev.currentTarget.value = "";
+    if (!file) return;
+    try {
+      const r = await call("import_text", { content: await file.text() });
+      notify(`${r.format} : ${r.imported} importé(s), ${r.skipped} ignoré(s)`);
+      onChanged();
+    } catch (e) { notify(e, "error"); }
+  }
+  async function doExportCsv() {
+    const ok = await ask("Le fichier CSV contiendra tous tes mots de passe EN CLAIR. Continuer ?", { title: "Attention", kind: "warning" });
+    if (!ok) return;
+    const p = await save({ defaultPath: "coffre-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
+    if (p) { await call("export_csv", { path: p }); notify("Export CSV créé : supprime-le après usage"); }
+  }
+  async function doBackup() {
+    const p = await save({ defaultPath: "coffre-sauvegarde.cfv", filters: [{ name: "Coffre chiffré", extensions: ["cfv"] }] });
+    if (p) { await call("export_backup", { path: p }); notify("Sauvegarde chiffrée créée"); }
+  }
+
+  async function newToken() {
+    await call("bridge_new_token");
+    bridge = await call("bridge_info");
+  }
+
+  const durations = [[60, "1 min"], [300, "5 min"], [900, "15 min"], [1800, "30 min"], [3600, "1 h"], [0, "Jamais"]];
+  const fmt = (ms) => (ms ? new Date(ms).toLocaleString("fr-FR") : "jamais");
+</script>
+
+<h2>Réglages</h2>
+{#if s}
+<div class="stack">
+  <section class="card">
+    <h3>Sécurité</h3>
+    <label for="lock">Verrouillage automatique après inactivité</label>
+    <select id="lock" bind:value={lockSecs} onchange={saveTimers}>
+      {#each durations as [v, l]}<option value={v}>{l}</option>{/each}
+    </select>
+    <label for="clip">Effacer le presse-papier après</label>
+    <select id="clip" bind:value={clipSecs} onchange={saveTimers}>
+      {#each [[10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [0, "Jamais"]] as [v, l]}<option value={v}>{l}</option>{/each}
+    </select>
+  </section>
+
+  <section class="card">
+    <h3>Double authentification (2FA)</h3>
+    {#if s.totp_enabled}
+      <p>✅ Active : un code de ton application d'authentification est demandé à chaque déverrouillage.</p>
+      <div class="row"><input bind:value={disableCode} placeholder="Code actuel" inputmode="numeric" maxlength="8" style="width:140px" />
+      <button class="danger" onclick={disable2fa}>Désactiver</button></div>
+    {:else if setup}
+      <p>Scanne ce QR code avec Google Authenticator, Aegis, Microsoft Authenticator…</p>
+      <div class="qr">{@html setup.qr_svg}</div>
+      <p class="muted">Ou saisis la clé : <span class="mono">{setup.secret}</span></p>
+      <div class="row"><input bind:value={setupCode} placeholder="Code à 6 chiffres" inputmode="numeric" maxlength="8" style="width:160px" />
+      <button class="primary" onclick={confirm2fa}>Activer</button><button onclick={() => (setup = null)}>Annuler</button></div>
+    {:else}
+      <p class="muted">Ajoute un code temporaire en plus du mot de passe maître.</p>
+      <button onclick={begin2fa}>Activer la 2FA</button>
+    {/if}
+  </section>
+
+  <section class="card">
+    <h3>Mot de passe maître</h3>
+    <input type="password" bind:value={cur} placeholder="Mot de passe actuel" />
+    <input type="password" bind:value={np} placeholder="Nouveau (10 caractères min.)" style="margin-top:8px" />
+    <Strength password={np} />
+    <input type="password" bind:value={np2} placeholder="Confirmer" style="margin-top:8px" />
+    <button style="margin-top:10px" onclick={changePw} disabled={!cur || !np}>Changer</button>
+  </section>
+
+  <section class="card">
+    <h3>Synchronisation (GitHub)</h3>
+    {#if s.sync_repo}
+      <p>✅ Synchronisé avec <b>{s.sync_repo}</b> / {s.sync_path}<br /><span class="muted">Dernière synchro : {fmt(s.last_sync)}</span></p>
+      <button class="danger" onclick={disableSync}>Désactiver sur cet appareil</button>
+    {:else}
+      <p class="muted">Seul le fichier chiffré est envoyé. Crée un dépôt <b>privé</b> dédié (ex. coffre-sync), puis un
+        jeton « fine-grained » limité à ce dépôt avec la permission <i>Contents : Read and write</i>
+        (GitHub → Settings → Developer settings → Personal access tokens).</p>
+      <label for="repo">Dépôt (propriétaire/nom)</label>
+      <input id="repo" bind:value={repo} placeholder="Orhuk44/coffre-sync" />
+      <label for="path">Fichier</label>
+      <input id="path" bind:value={path} />
+      <label for="tok">Jeton</label>
+      <input id="tok" type="password" bind:value={token} placeholder="github_pat_…" />
+      <button class="primary" style="margin-top:12px" onclick={configureSync} disabled={syncBusy || !repo || !token}>{syncBusy ? "Connexion…" : "Activer la synchro"}</button>
+    {/if}
+  </section>
+
+  <section class="card">
+    <h3>Import / export</h3>
+    <p class="muted">Formats acceptés : Chrome / Edge / Firefox (CSV), Bitwarden (CSV ou JSON non chiffré), KeePass / KeePassXC (CSV ou XML), CSV générique.</p>
+    <div class="row wrap">
+      <input bind:this={fileInput} type="file" accept=".csv,.json,.xml,.txt,text/*,application/json" style="display:none" onchange={doImport} />
+      <button class="primary" onclick={() => fileInput.click()}>Importer un fichier…</button>
+      {#if desktop}
+        <button onclick={doBackup}>Sauvegarde chiffrée…</button>
+        <button onclick={doExportCsv}>Exporter en CSV…</button>
+      {/if}
+    </div>
+  </section>
+
+  {#if desktop && bridge}
+    <section class="card">
+      <h3>Extension navigateur</h3>
+      <p class="muted">Installe l'extension (dossier <span class="mono">extension</span> du projet), puis colle ce jeton dans ses options. Elle ne fonctionne que si le coffre est déverrouillé.</p>
+      {#if bridge.token}
+        <div class="row"><span class="mono grow">{bridge.token}</span><button onclick={() => copyText(bridge.token, "Jeton copié")}>Copier</button></div>
+      {/if}
+      <button style="margin-top:10px" onclick={newToken}>{bridge.token ? "Régénérer le jeton" : "Créer un jeton d'appairage"}</button>
+    </section>
+  {/if}
+</div>
+{/if}
+
+<style>
+  .stack { display: flex; flex-direction: column; gap: 14px; max-width: 680px; padding-bottom: 40px; }
+  .stack h3 { margin-top: 0; }
+  .qr { background: #fff; display: inline-block; padding: 10px; border-radius: 8px; }
+  .qr :global(svg) { display: block; width: 220px; height: 220px; }
+  .wrap { flex-wrap: wrap; }
+  p { line-height: 1.5; }
+</style>
