@@ -152,6 +152,8 @@ impl Inner {
         let out = f(v)?;
         let enc = v.seal().map_err(|e| e.to_string())?;
         self.write_file(&enc)?;
+        drop(g);
+        let _ = crate::backup::run(self, false);
         Ok(out)
     }
 }

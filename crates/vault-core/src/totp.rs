@@ -10,6 +10,8 @@ pub struct TotpConfig {
     pub digits: u32,
     pub period: u64,
     pub algorithm: Algo,
+    /// Codes Steam Guard (5 caractères alphanumériques).
+    pub steam: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,13 +40,18 @@ fn decode_b32(s: &str) -> Result<Vec<u8>> {
 /// Accepte un secret base32 brut ou une URI otpauth://totp/...
 pub fn parse(input: &str) -> Result<TotpConfig> {
     let input = input.trim();
+    if let Some(rest) = input.strip_prefix("steam://") {
+        return Ok(TotpConfig { secret: decode_b32(rest)?, digits: 5, period: 30, algorithm: Algo::Sha1, steam: true });
+    }
     if input.starts_with("otpauth://") {
         let u = url::Url::parse(input).map_err(|_| Error::Invalid("URI otpauth invalide".into()))?;
-        let mut cfg = TotpConfig { secret: vec![], digits: 6, period: 30, algorithm: Algo::Sha1 };
+        let mut cfg = TotpConfig { secret: vec![], digits: 6, period: 30, algorithm: Algo::Sha1, steam: false };
         for (k, v) in u.query_pairs() {
             match k.to_lowercase().as_str() {
                 "secret" => cfg.secret = decode_b32(&v)?,
                 "digits" => cfg.digits = v.parse().unwrap_or(6),
+                "encoder" if v.eq_ignore_ascii_case("steam") => cfg.steam = true,
+                "issuer" if v.eq_ignore_ascii_case("steam") => cfg.steam = true,
                 "period" => cfg.period = v.parse().unwrap_or(30),
                 "algorithm" => {
                     cfg.algorithm = match v.to_uppercase().as_str() {
@@ -59,12 +66,15 @@ pub fn parse(input: &str) -> Result<TotpConfig> {
         if cfg.secret.is_empty() {
             return Err(Error::Invalid("URI otpauth sans secret".into()));
         }
-        if !(6..=8).contains(&cfg.digits) || cfg.period == 0 {
+        if cfg.steam {
+            cfg.digits = 5;
+        }
+        if cfg.period == 0 || (!cfg.steam && !(6..=8).contains(&cfg.digits)) {
             return Err(Error::Invalid("paramètres TOTP invalides".into()));
         }
         Ok(cfg)
     } else {
-        Ok(TotpConfig { secret: decode_b32(input)?, digits: 6, period: 30, algorithm: Algo::Sha1 })
+        Ok(TotpConfig { secret: decode_b32(input)?, digits: 6, period: 30, algorithm: Algo::Sha1, steam: false })
     }
 }
 
@@ -92,6 +102,17 @@ fn hotp(cfg: &TotpConfig, counter: u64) -> String {
         | ((digest[off + 1] as u32) << 16)
         | ((digest[off + 2] as u32) << 8)
         | digest[off + 3] as u32;
+    if cfg.steam {
+        const ALPHABET: &[u8] = b"23456789BCDFGHJKMNPQRTVWXY";
+        let mut b = bin;
+        return (0..5)
+            .map(|_| {
+                let c = ALPHABET[(b % 26) as usize] as char;
+                b /= 26;
+                c
+            })
+            .collect();
+    }
     let code = bin % 10u32.pow(cfg.digits);
     format!("{:0width$}", code, width = cfg.digits as usize)
 }
@@ -105,7 +126,7 @@ pub fn code_at(input: &str, unix_secs: i64) -> Result<TotpCode> {
 /// Vérifie un code en tolérant une période de décalage d'horloge.
 pub fn verify(input: &str, code: &str, unix_secs: i64) -> Result<bool> {
     let cfg = parse(input)?;
-    let code: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+    let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
     let step = (unix_secs.max(0) as u64) / cfg.period;
     let mut ok = false;
     for s in [step.saturating_sub(1), step, step + 1] {
@@ -144,6 +165,17 @@ mod tests {
         assert_eq!(code_at(&uri, 59).unwrap().code, "94287082");
         assert_eq!(code_at(&uri, 1111111109).unwrap().code, "07081804");
         assert_eq!(code_at(&uri, 20000000000).unwrap().code, "65353130");
+    }
+
+    #[test]
+    fn steam() {
+        let s = format!("steam://{}", new_secret());
+        let c = code_at(&s, 1_000_000).unwrap().code;
+        assert_eq!(c.len(), 5);
+        assert!(c.chars().all(|x| "23456789BCDFGHJKMNPQRTVWXY".contains(x)));
+        assert!(verify(&s, &c.to_lowercase(), 1_000_000).unwrap());
+        let uri = format!("otpauth://totp/Steam:moi?secret={}&issuer=Steam", &s[8..]);
+        assert_eq!(code_at(&uri, 1_000_000).unwrap().code, c);
     }
 
     #[test]

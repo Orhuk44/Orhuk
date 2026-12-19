@@ -57,3 +57,38 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => store.remove(key(tabId)));
+
+// Clic droit dans un champ : « Générer un mot de passe ».
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({ id: "generate", title: "Coffre-fort : générer un mot de passe", contexts: ["editable"] });
+});
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== "generate" || !tab?.id) return;
+  try {
+    const { password } = await api("/generate", { length: 20 });
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id, frameIds: [info.frameId ?? 0] },
+      func: (pw) => {
+        const el = document.activeElement;
+        if (!el || el.tagName !== "INPUT") return false;
+        const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+        proto.set.call(el, pw);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        // Champ de confirmation juste après : même valeur.
+        const all = [...document.querySelectorAll('input[type="password"]')];
+        const next = all[all.indexOf(el) + 1];
+        if (el.type === "password" && next && !next.value) {
+          proto.set.call(next, pw);
+          next.dispatchEvent(new Event("input", { bubbles: true }));
+          next.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        return true;
+      },
+      args: [password],
+    });
+  } catch (e) {
+    console.warn("Coffre-fort :", e.message);
+  }
+});

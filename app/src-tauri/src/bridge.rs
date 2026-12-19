@@ -82,6 +82,21 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
     if path == "/save" {
         return save_login(s, &body);
     }
+    if path == "/generate" {
+        let length = body["length"].as_u64().unwrap_or(20).clamp(8, 64) as usize;
+        let opts = vault_core::generator::GeneratorOptions {
+            length,
+            lowercase: true,
+            uppercase: true,
+            digits: true,
+            symbols: true,
+            avoid_ambiguous: true,
+        };
+        return match vault_core::generator::generate(&opts) {
+            Ok(p) => (200, json!({"password": p})),
+            Err(e) => (500, json!({"error": e.to_string()})),
+        };
+    }
 
     let g = s.vault.lock().unwrap();
     let Some(v) = g.as_ref() else {
@@ -111,6 +126,47 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
                     (200, json!({"username": e.username, "password": e.password, "totp": code}))
                 }
                 None => (404, json!({"error": "entrée introuvable pour ce site"})),
+            }
+        }
+        "/cards" => {
+            let list: Vec<Value> = v
+                .data
+                .active()
+                .filter(|e| e.kind == vault_core::model::EntryKind::Card)
+                .map(|e| {
+                    let digits: String = e.password.chars().filter(|c| c.is_ascii_digit()).collect();
+                    let last4 = if digits.len() >= 4 { digits[digits.len() - 4..].to_string() } else { String::new() };
+                    json!({"id": e.id, "title": e.title, "holder": e.username, "last4": last4})
+                })
+                .collect();
+            (200, json!({"locked": false, "cards": list}))
+        }
+        "/card" => {
+            let id = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
+            match id.and_then(|id| v.data.get(id)).filter(|e| e.trashed.is_none() && e.kind == vault_core::model::EntryKind::Card) {
+                Some(e) => {
+                    drop_touch(s);
+                    let field = |re: &[&str]| {
+                        e.fields
+                            .iter()
+                            .find(|f| {
+                                let n = f.name.to_lowercase();
+                                re.iter().any(|k| n.contains(k))
+                            })
+                            .map(|f| f.value.clone())
+                            .unwrap_or_default()
+                    };
+                    (
+                        200,
+                        json!({
+                            "holder": e.username,
+                            "number": e.password.chars().filter(|c| c.is_ascii_digit()).collect::<String>(),
+                            "exp": field(&["expir", "valid", "exp"]),
+                            "cvc": field(&["cvc", "cvv", "sécurité", "securite", "cryptogramme", "code"]),
+                        }),
+                    )
+                }
+                None => (404, json!({"error": "carte introuvable"})),
             }
         }
         "/identities" => {

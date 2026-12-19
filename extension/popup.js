@@ -82,6 +82,127 @@ function fillIdentity(id) {
   return n;
 }
 
+// Injecté dans la page : remplit un formulaire de paiement avec une carte.
+function fillCard(card) {
+  const [mm, yy] = (card.exp || "").split(/[\/\-. ]+/);
+  const set = (el, value) => {
+    if (!value) return false;
+    if (el.tagName === "SELECT") {
+      const v = value.toLowerCase();
+      const opt = [...el.options].find((o) => o.value.toLowerCase() === v || o.text.trim().toLowerCase() === v || Number(o.value) === Number(value) && value !== "");
+      if (!opt) return false;
+      el.value = opt.value;
+    } else {
+      const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      proto.set.call(el, value);
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  };
+  const year4 = yy ? (yy.length === 2 ? "20" + yy : yy) : "";
+  let n = 0;
+  for (const el of document.querySelectorAll("input, select")) {
+    if (el.disabled || el.readOnly || el.offsetParent === null || ["hidden", "checkbox", "radio", "submit"].includes(el.type)) continue;
+    const ac = (el.autocomplete || "").toLowerCase();
+    const hint = `${el.name} ${el.id} ${el.placeholder || ""} ${el.labels?.[0]?.textContent || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
+    let value = null;
+    if (ac === "cc-number" || /card.?num|num[ée]ro.*carte|cardnumber|ccnum/.test(hint)) value = card.number;
+    else if (ac === "cc-name" || /card.?holder|titulaire|name.?on.?card|ccname/.test(hint)) value = card.holder;
+    else if (ac === "cc-csc" || /cvc|cvv|csc|cryptogramme|security.?code|code.?de.?s[ée]curit[ée]/.test(hint)) value = card.cvc;
+    else if (ac === "cc-exp" || /expir|exp.?date|date.?d.?expiration|mm.?\/.?aa|mm.?\/.?yy/.test(hint) && !/month|mois|year|ann[ée]e/.test(hint)) value = mm && yy ? `${mm}/${yy.slice(-2)}` : null;
+    else if (ac === "cc-exp-month" || /exp.*(month|mois)|(month|mois).*exp/.test(hint)) value = mm;
+    else if (ac === "cc-exp-year" || /exp.*(year|ann[ée]e)|(year|ann[ée]e).*exp/.test(hint)) value = el.tagName === "SELECT" || (el.maxLength || 4) >= 4 ? year4 : (yy || "").slice(-2);
+    if (value && set(el, value)) n++;
+  }
+  return n;
+}
+
+// Injecté dans la page : met un mot de passe généré dans les champs « nouveau mot de passe ».
+function fillGenerated(password) {
+  const visible = (el) => el.offsetParent !== null && !el.disabled && !el.readOnly;
+  const active = document.activeElement;
+  let targets = [...document.querySelectorAll('input[type="password"]')].filter(visible);
+  if (active?.tagName === "INPUT" && active.type === "password") {
+    const fresh = targets.filter((t) => t.autocomplete === "new-password");
+    targets = fresh.length ? fresh : [active];
+  } else {
+    const fresh = targets.filter((t) => t.autocomplete === "new-password" || /new|nouveau|confirm/i.test(t.name + t.id));
+    targets = fresh.length ? fresh : targets.slice(-2);
+  }
+  for (const el of targets) {
+    const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    proto.set.call(el, password);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  return targets.length;
+}
+
+function section(text) {
+  const h = document.createElement("div");
+  h.className = "section muted";
+  h.textContent = text;
+  main.append(h);
+}
+
+async function cards(tab) {
+  let res;
+  try { res = await api("/cards"); } catch { return; }
+  if (res.locked || !res.cards?.length) return;
+  section("Payer avec une carte");
+  for (const c of res.cards) {
+    const row = document.createElement("div");
+    row.className = "item";
+    const label = document.createElement("div");
+    label.className = "grow";
+    const t = document.createElement("b");
+    t.textContent = "💳 " + c.title;
+    const u = document.createElement("div");
+    u.className = "muted";
+    u.textContent = [c.holder, c.last4 && "•••• " + c.last4].filter(Boolean).join(" · ");
+    label.append(t, u);
+    const b = document.createElement("button");
+    b.textContent = "Remplir";
+    b.addEventListener("click", async () => {
+      if (!tab.url.startsWith("https://")) return message("Par sécurité, une carte n'est remplie que sur une page HTTPS.", "error");
+      try {
+        const card = await api("/card", { id: c.id });
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillCard, args: [card] });
+        b.textContent = r?.result ? `${r.result} champ(s) ✓` : "Aucun champ trouvé";
+      } catch (e) {
+        message(e.message, "error");
+      }
+    });
+    row.append(label, b);
+    main.append(row);
+  }
+}
+
+function generator(tab) {
+  section("Nouveau mot de passe");
+  const row = document.createElement("div");
+  row.className = "item";
+  const out = document.createElement("div");
+  out.className = "grow mono";
+  out.textContent = "20 caractères, généré par l'app";
+  const b = document.createElement("button");
+  b.textContent = "Générer et remplir";
+  b.addEventListener("click", async () => {
+    try {
+      const { password } = await api("/generate", { length: 20 });
+      out.textContent = password;
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillGenerated, args: [password] });
+      await navigator.clipboard.writeText(password);
+      b.textContent = r?.result ? `Rempli (${r.result}) et copié ✓` : "Copié ✓";
+    } catch (e) {
+      message(e.message, "error");
+    }
+  });
+  row.append(out, b);
+  main.append(row);
+}
+
 async function identities(tab) {
   let res;
   try {
@@ -177,6 +298,8 @@ async function run() {
     main.append(row);
   }
   await identities(tab);
+  await cards(tab);
+  generator(tab);
 }
 
 document.getElementById("opts").addEventListener("click", (e) => {

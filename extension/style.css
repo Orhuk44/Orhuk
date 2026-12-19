@@ -13,3 +13,4 @@ button { background: #1e2330; color: inherit; border: 1px solid #2a3040; border-
 button.primary { background: #6c8cff; border-color: #6c8cff; color: #fff; font-weight: 600; }
 input { width: 100%; box-sizing: border-box; background: #0f1115; color: inherit; border: 1px solid #2a3040; border-radius: 7px; padding: 8px; }
 .section { padding: 12px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; word-break: break-all; }

@@ -583,15 +583,15 @@ pub async fn check_email_breaches(state: State<'_, AppState>) -> R<Vec<EmailRepo
         #[serde(default)]
         data_classes: Vec<String>,
     }
-    let (key, emails) = state.0.with_vault(|v| {
-        let key = v.data.settings.hibp_api_key.clone().ok_or("Ajoutez d'abord une clé API Have I Been Pwned dans les paramètres")?;
-        Ok((key, vault_emails(v)))
-    })?;
+    let (key, emails) = state.0.with_vault(|v| Ok((v.data.settings.hibp_api_key.clone(), vault_emails(v))))?;
     let client = reqwest::Client::builder()
         .user_agent("coffre-fort-gestionnaire")
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(e)?;
+    let Some(key) = key else {
+        return xposedornot(&client, &emails).await;
+    };
     let mut out = Vec::new();
     for (i, email) in emails.iter().enumerate() {
         if i > 0 {
@@ -636,6 +636,55 @@ pub async fn check_email_breaches(state: State<'_, AppState>) -> R<Vec<EmailRepo
                 }
                 code => return Err(format!("Have I Been Pwned a répondu {code}")),
             }
+        }
+    }
+    Ok(out)
+}
+
+/// Service gratuit et sans clé (XposedOrNot, limite : 25 requêtes par heure).
+async fn xposedornot(client: &reqwest::Client, emails: &[String]) -> R<Vec<EmailReport>> {
+    const MAX: usize = 25;
+    if emails.len() > MAX {
+        return Err(format!(
+            "{} adresses e-mail : le service gratuit en accepte {MAX} par heure. Ajoute une clé Have I Been Pwned pour tout vérifier.",
+            emails.len()
+        ));
+    }
+    let mut out = Vec::new();
+    for (i, email) in emails.iter().enumerate() {
+        if i > 0 {
+            tokio_sleep(700).await;
+        }
+        let resp = client
+            .get(format!("https://api.xposedornot.com/v1/check-email/{}", url_encode(email)))
+            .send()
+            .await
+            .map_err(|err| format!("XposedOrNot injoignable : {err}"))?;
+        match resp.status().as_u16() {
+            200 => {
+                let v: serde_json::Value = resp.json().await.map_err(e)?;
+                // Réponse : {"breaches": [["Adobe", "LinkedIn"]], ...}
+                let mut names: Vec<String> = Vec::new();
+                if let Some(arr) = v["breaches"].as_array() {
+                    for item in arr {
+                        match item {
+                            serde_json::Value::Array(inner) => names.extend(inner.iter().filter_map(|x| x.as_str().map(String::from))),
+                            serde_json::Value::String(s) => names.push(s.clone()),
+                            _ => {}
+                        }
+                    }
+                }
+                out.push(EmailReport {
+                    email: email.clone(),
+                    breaches: names
+                        .into_iter()
+                        .map(|n| EmailBreach { title: n.clone(), name: n, date: String::new(), data: vec![] })
+                        .collect(),
+                });
+            }
+            404 => out.push(EmailReport { email: email.clone(), breaches: vec![] }),
+            429 => return Err("Limite du service gratuit atteinte (25 vérifications par heure) : réessaie plus tard".into()),
+            code => return Err(format!("XposedOrNot a répondu {code}")),
         }
     }
     Ok(out)
@@ -933,4 +982,14 @@ pub fn vault_remove(state: State<AppState>, id: String) -> R<()> {
 pub fn open_releases(app: AppHandle) -> R<()> {
     use tauri_plugin_opener::OpenerExt;
     app.opener().open_url("https://github.com/Orhuk44/Orhuk/releases/latest", None::<&str>).map_err(e)
+}
+
+#[tauri::command]
+pub async fn import_kdbx(state: State<'_, AppState>, data_base64: String, password: String) -> R<ImportResult> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data_base64.trim()).map_err(e)?;
+    if bytes.len() > 50 * 1024 * 1024 {
+        return Err("Fichier trop gros".into());
+    }
+    state.0.mutate(|v| import::import_kdbx(&mut v.data, &bytes, &password).map_err(e))
 }

@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { save, ask } from "@tauri-apps/plugin-dialog";
+  import { save, ask, open } from "@tauri-apps/plugin-dialog";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { call, notify, copyText } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
@@ -15,6 +15,24 @@
   }
   let version = $state("");
   getVersion().then((v) => (version = v)).catch(() => {});
+  let backup = $state(null);
+  call("backup_get").then((b) => (backup = b)).catch(() => {});
+  async function chooseBackupDir() {
+    const dir = await open({ directory: true, title: "Dossier des sauvegardes automatiques" });
+    if (!dir) return;
+    try { backup = await call("backup_set", { dir, keep: backup?.keep || 14 }); notify("Sauvegarde automatique activée"); }
+    catch (e) { notify(e, "error"); }
+  }
+  async function setBackupKeep() {
+    try { backup = await call("backup_set", { dir: backup.dir, keep: Number(backup.keep) }); } catch (e) { notify(e, "error"); }
+  }
+  async function stopBackup() {
+    backup = await call("backup_set", { dir: null, keep: backup.keep });
+    notify("Sauvegarde automatique désactivée");
+  }
+  async function backupNow() {
+    try { await call("backup_now"); backup = await call("backup_get"); notify("Sauvegarde faite"); } catch (e) { notify(e, "error"); }
+  }
   let hibpKey = $state("");
   async function saveHibp() {
     try {
@@ -110,11 +128,29 @@
     const file = ev.currentTarget.files?.[0];
     ev.currentTarget.value = "";
     if (!file) return;
+    if (file.name.toLowerCase().endsWith(".kdbx")) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      kdbx = { data: btoa(bin), password: "", busy: false };
+      return;
+    }
     try {
       const r = await call("import_text", { content: await file.text() });
       notify(`${r.format} : ${r.imported} importé(s), ${r.skipped} ignoré(s)`);
       onChanged();
     } catch (e) { notify(e, "error"); }
+  }
+  let kdbx = $state(null); // { data, password, busy }
+  async function importKdbx(e) {
+    e.preventDefault();
+    kdbx.busy = true;
+    try {
+      const r = await call("import_kdbx", { dataBase64: kdbx.data, password: kdbx.password });
+      kdbx = null;
+      notify(`${r.format} : ${r.imported} importé(s), ${r.skipped} ignoré(s)`);
+      onChanged();
+    } catch (err) { notify(err, "error"); if (kdbx) kdbx.busy = false; }
   }
   async function doExportCsv() {
     const ok = await ask("Le fichier CSV contiendra tous tes mots de passe EN CLAIR. Continuer ?", { title: "Attention", kind: "warning", okLabel: "Exporter", cancelLabel: "Annuler" });
@@ -165,6 +201,21 @@
 </script>
 
 <h2>Réglages</h2>
+{#if kdbx}
+  <div class="modal-bg" role="presentation">
+    <form class="modal card" onsubmit={importKdbx}>
+      <h3>Importer depuis KeePass</h3>
+      <label for="kp">Mot de passe du fichier KeePass</label>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input id="kp" type="password" bind:value={kdbx.password} autofocus />
+      <p class="muted small">Les fichiers protégés par un fichier-clé ne sont pas encore pris en charge : exporte-les en XML depuis KeePass.</p>
+      <div class="row" style="justify-content:flex-end;margin-top:14px">
+        <button type="button" class="ghost" onclick={() => (kdbx = null)}>Annuler</button>
+        <button class="primary" disabled={kdbx.busy}>{kdbx.busy ? "Ouverture…" : "Importer"}</button>
+      </div>
+    </form>
+  </div>
+{/if}
 {#if kitCode}<RecoveryKit code={kitCode} onClose={() => (kitCode = null)} />{/if}
 {#if s}
 <div class="stack">
@@ -178,7 +229,7 @@
     <select id="clip" bind:value={clipSecs} onchange={saveTimers}>
       {#each [[10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [0, "Jamais"]] as [v, l]}<option value={v}>{l}</option>{/each}
     </select>
-    <label for="hibp">Clé API Have I Been Pwned (surveillance des adresses e-mail, facultatif)</label>
+    <label for="hibp">Clé API Have I Been Pwned (facultatif : sinon, le service gratuit XposedOrNot est utilisé pour les adresses e-mail)</label>
     <div class="row">
       <input id="hibp" class="grow" type="password" autocomplete="off" bind:value={hibpKey} placeholder={s.hibp_key_set ? "Clé enregistrée — laisser vide puis Enregistrer pour la retirer" : "Clé obtenue sur haveibeenpwned.com/API/Key"} />
       <button onclick={saveHibp}>Enregistrer</button>
@@ -267,9 +318,9 @@
 
   <section class="card">
     <h3>Import / export</h3>
-    <p class="muted">Formats acceptés : Chrome / Edge / Firefox (CSV), Bitwarden (CSV ou JSON non chiffré), KeePass / KeePassXC (CSV ou XML), CSV générique.</p>
+    <p class="muted">Formats acceptés : fichier KeePass / KeePassXC (.kdbx), Chrome / Edge / Firefox (CSV), Bitwarden (CSV ou JSON non chiffré), KeePass (CSV ou XML), 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV générique.</p>
     <div class="row wrap">
-      <input bind:this={fileInput} type="file" accept=".csv,.json,.xml,.txt,text/*,application/json" style="display:none" onchange={doImport} />
+      <input bind:this={fileInput} type="file" accept=".csv,.json,.xml,.txt,.kdbx,text/*,application/json" style="display:none" onchange={doImport} />
       <button class="primary" onclick={() => fileInput.click()}>Importer un fichier…</button>
       {#if desktop}
         <button onclick={doBackup}>Sauvegarde chiffrée…</button>
@@ -277,6 +328,24 @@
       {/if}
     </div>
   </section>
+
+  {#if desktop && backup}
+    <section class="card">
+      <h3>Sauvegardes automatiques</h3>
+      <p class="muted">Une copie du fichier chiffré est faite chaque jour où tu utilises le coffre, dans le dossier de ton choix (OneDrive, clé USB, NAS…). Pour la restaurer : Récupérer → fichier de sauvegarde, avec ton mot de passe maître.</p>
+      {#if backup.dir}
+        <div class="row"><span class="mono grow small">{backup.dir}</span><button onclick={chooseBackupDir}>Changer</button></div>
+        <label for="keep">Nombre de sauvegardes conservées</label>
+        <select id="keep" bind:value={backup.keep} onchange={setBackupKeep}>
+          {#each [7, 14, 30, 90] as n}<option value={n}>{n}</option>{/each}
+        </select>
+        <p class="muted small">Dernière sauvegarde : {fmt(backup.last)}</p>
+        <div class="row wrap"><button onclick={backupNow}>Sauvegarder maintenant</button><button class="ghost" onclick={stopBackup}>Désactiver</button></div>
+      {:else}
+        <button class="primary" onclick={chooseBackupDir}>Choisir un dossier…</button>
+      {/if}
+    </section>
+  {/if}
 
   {#if desktop}
     <section class="card">

@@ -46,6 +46,10 @@ pub fn parse(content: &str) -> Result<(Vec<EntryInput>, String)> {
 /// Importe dans le coffre en ignorant les doublons exacts.
 pub fn import_into(v: &mut VaultData, content: &str) -> Result<ImportResult> {
     let (items, format) = parse(content)?;
+    Ok(add_items(v, items, format))
+}
+
+fn add_items(v: &mut VaultData, items: Vec<EntryInput>, format: String) -> ImportResult {
     let mut res = ImportResult { format, ..Default::default() };
     for it in items {
         let dup = v.entries.iter().any(|e| {
@@ -58,7 +62,76 @@ pub fn import_into(v: &mut VaultData, content: &str) -> Result<ImportResult> {
             res.imported += 1;
         }
     }
-    Ok(res)
+    res
+}
+
+/// Import direct d'un fichier KeePass / KeePassXC (.kdbx, versions 3 et 4).
+pub fn import_kdbx(v: &mut VaultData, bytes: &[u8], password: &str) -> Result<ImportResult> {
+    let key = keepass::DatabaseKey::new().with_password(password);
+    let db = keepass::Database::open(&mut std::io::Cursor::new(bytes), key).map_err(|e| {
+        let m = e.to_string();
+        if m.to_lowercase().contains("key") || m.to_lowercase().contains("hmac") || m.to_lowercase().contains("password") {
+            Error::Import("mot de passe KeePass incorrect".into())
+        } else {
+            Error::Import(format!("fichier KeePass illisible : {m}"))
+        }
+    })?;
+    let recycle = db.meta.recyclebin_uuid;
+    let root_id = db.root().id().uuid();
+    let groups: std::collections::HashMap<_, _> = db
+        .iter_all_groups()
+        .map(|g| (g.id().uuid(), (g.name.clone(), g.parent().map(|p| p.id().uuid()))))
+        .collect();
+    let mut items = Vec::new();
+    for e in db.iter_all_entries() {
+        // Chemin du groupe (sans le groupe racine) ; la corbeille KeePass est ignorée.
+        let mut path: Vec<String> = Vec::new();
+        let mut in_bin = false;
+        let mut g = Some(e.parent().id().uuid());
+        let mut depth = 0;
+        while let Some(id) = g {
+            depth += 1;
+            if Some(id) == recycle {
+                in_bin = true;
+            }
+            let Some((name, parent)) = groups.get(&id) else { break };
+            if id != root_id {
+                path.push(name.clone());
+            }
+            g = if depth > 64 { None } else { *parent };
+        }
+        if in_bin {
+            continue;
+        }
+        path.reverse();
+        let get = |k: &str| e.get(k).unwrap_or("").to_string();
+        let mut input = EntryInput {
+            title: get("Title"),
+            username: get("UserName"),
+            password: get("Password"),
+            urls: Some(get("URL")).filter(|u| !u.trim().is_empty()).into_iter().collect(),
+            notes: get("Notes"),
+            folder: path.join("/"),
+            tags: e.tags.clone(),
+            ..Default::default()
+        };
+        if let Some(otp) = e.get_raw_otp_value() {
+            if crate::totp::parse(otp).is_ok() {
+                input.totp = Some(otp.to_string());
+            }
+        }
+        for (k, val) in e.fields.iter() {
+            if ["Title", "UserName", "Password", "URL", "Notes", "otp"].contains(&k.as_str()) || k.starts_with("TimeOtp") || k.starts_with("HmacOtp") {
+                continue;
+            }
+            let value = e.get(k).unwrap_or("").to_string();
+            if !value.is_empty() {
+                input.fields.push(crate::model::CustomField { name: k.clone(), value, hidden: val.is_protected() });
+            }
+        }
+        items.push(input);
+    }
+    Ok(add_items(v, items, "KeePass (.kdbx)".into()))
 }
 
 #[derive(Default)]
@@ -400,6 +473,32 @@ pub fn export_csv(v: &VaultData) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kdbx_roundtrip() {
+        let mut db = keepass::Database::new();
+        {
+            let mut root = db.root_mut();
+            let mut g = root.add_group();
+            g.name = "Banque".into();
+            let mut e = g.add_entry();
+            e.set_unprotected("Title", "Ma banque");
+            e.set_unprotected("UserName", "moi");
+            e.set_protected("Password", "S3cret!");
+            e.set_unprotected("URL", "https://banque.fr");
+            e.set_protected("Code client", "1234");
+        }
+        let mut buf = Vec::new();
+        db.save(&mut buf, keepass::DatabaseKey::new().with_password("kp")).unwrap();
+        let mut v = VaultData::default();
+        assert!(import_kdbx(&mut v, &buf, "faux").is_err());
+        let r = import_kdbx(&mut v, &buf, "kp").unwrap();
+        assert_eq!(r.imported, 1);
+        let e = &v.entries[0];
+        assert_eq!((e.title.as_str(), e.password.as_str(), e.folder.as_str()), ("Ma banque", "S3cret!", "Banque"));
+        assert_eq!(e.fields[0].name, "Code client");
+        assert!(e.fields[0].hidden);
+    }
 
     #[test]
     fn chrome_csv() {

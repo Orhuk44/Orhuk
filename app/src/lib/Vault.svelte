@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { call, notify, copy } from "../api.svelte.js";
+  import { call, notify, copy, systemNotify } from "../api.svelte.js";
   import EntryDetail from "./EntryDetail.svelte";
   import EntryEditor from "./EntryEditor.svelte";
   import Generator from "./Generator.svelte";
@@ -75,6 +75,24 @@
     pwAsk = null;
   }
 
+  // Au déverrouillage : rappel des mots de passe expirés, et une fois par semaine,
+  // vérification des fuites (k-anonymat) avec alerte s'il y en a de nouvelles.
+  async function healthCheck(vaultName) {
+    try {
+      const a = await call("run_audit");
+      const expired = a.issues.filter((i) => i.kinds.includes("expiré")).length;
+      if (expired) systemNotify("Mots de passe à changer", `${expired} mot(s) de passe ont dépassé leur date de changement.`);
+      const key = `breachCheck:${vaultName}`;
+      const prev = JSON.parse(localStorage.getItem(key) || "null");
+      if (prev && Date.now() - prev.at < 7 * 864e5) return;
+      const b = await call("check_breaches");
+      const known = new Set(prev?.ids || []);
+      const fresh = b.filter((x) => !known.has(x.id));
+      localStorage.setItem(key, JSON.stringify({ at: Date.now(), ids: b.map((x) => x.id) }));
+      if (fresh.length) systemNotify("Nouvelle fuite détectée", `${fresh.length} mot(s) de passe apparaissent dans des fuites : ${fresh.slice(0, 3).map((x) => x.title).join(", ")}. Ouvre le centre de sécurité.`);
+    } catch {}
+  }
+
   async function changed() {
     await load();
     if (hasSync) sync(true);
@@ -84,8 +102,10 @@
     (async () => {
       await load();
       const s = await call("get_settings");
+      const st = await call("status");
       hasSync = !!s.sync_repo;
       if (hasSync) sync(true);
+      healthCheck(st.vault_name);
     })();
     const un = listen("quick-search", () => {
       view = "entries";

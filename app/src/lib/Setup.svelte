@@ -36,6 +36,21 @@
     if (f) try { applyTransfer(await qrFromFile(f)); } catch (x) { err = x; }
   }
 
+  let backupContent = $state(""), backupName = $state("");
+  async function pickBackup(ev) {
+    const f = ev.currentTarget.files?.[0]; ev.currentTarget.value = "";
+    if (f) { backupContent = await f.text(); backupName = f.name; }
+  }
+  async function restoreFile(e) {
+    e.preventDefault();
+    if (!backupContent) return (err = "Choisis d'abord le fichier de sauvegarde");
+    err = ""; busy = true;
+    try {
+      await call("restore_file", { content: backupContent, password: pw, totpCode: totp || null });
+      onDone();
+    } catch (x) { err = x; } finally { busy = false; }
+  }
+
   async function restore(e) {
     e.preventDefault();
     err = ""; busy = true;
@@ -53,7 +68,8 @@
     <VaultSwitcher compact onChanged={onDone} />
     <div class="row" style="margin:16px 0 4px">
       <button class:primary={mode === "create"} onclick={() => (mode = "create")}>Nouveau coffre</button>
-      <button class:primary={mode === "restore"} onclick={() => (mode = "restore")}>Récupérer depuis GitHub</button>
+      <button class:primary={mode === "restore"} onclick={() => (mode = "restore")}>Depuis GitHub</button>
+      <button class:primary={mode === "file"} onclick={() => (mode = "file")}>Depuis une sauvegarde</button>
     </div>
 
     {#if mode === "create"}
@@ -65,6 +81,16 @@
         <input id="pw2" type="password" bind:value={pw2} autocomplete="new-password" />
         <p class="muted" style="font-size:12px">Il n'existe aucun moyen de récupérer ce mot de passe s'il est perdu. Note-le en lieu sûr.</p>
         <button class="primary" style="width:100%" disabled={busy}>{busy ? "Création…" : "Créer le coffre"}</button>
+      </form>
+    {:else if mode === "file"}
+      <form onsubmit={restoreFile}>
+        <p class="muted" style="font-size:13px">Fichier <span class="mono">.cfv</span> créé par une sauvegarde automatique ou par « Sauvegarde chiffrée ».</p>
+        <label class="filebtn">📂 {backupName || "Choisir le fichier…"}<input type="file" accept=".cfv,application/json" onchange={pickBackup} hidden /></label>
+        <label for="fpw">Mot de passe maître</label>
+        <input id="fpw" type="password" bind:value={pw} />
+        <label for="ftotp">Code 2FA (si activée)</label>
+        <input id="ftotp" bind:value={totp} inputmode="numeric" maxlength="8" />
+        <button class="primary" style="width:100%;margin-top:16px" disabled={busy}>{busy ? "Restauration…" : "Restaurer"}</button>
       </form>
     {:else}
       <form onsubmit={restore}>

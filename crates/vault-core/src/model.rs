@@ -287,6 +287,27 @@ impl Entry {
     }
 }
 
+/// Domaine enregistrable (eTLD+1) : `mail.google.co.uk` → `google.co.uk`.
+/// `None` pour une adresse IP, un nom local ou un suffixe public seul (`github.io`).
+pub fn registrable(host: &str) -> Option<String> {
+    if host.parse::<std::net::IpAddr>().is_ok() || !host.contains('.') {
+        return None;
+    }
+    psl::domain_str(host).map(|d| d.to_string())
+}
+
+/// Domaine exact, ou sous-domaine d'une entrée qui n'est pas un suffixe public
+/// (une entrée `github.io` ne doit pas servir pour `pirate.github.io`).
+fn strict_match(host: &str, d: &str) -> bool {
+    if host == d {
+        return true;
+    }
+    if !host.ends_with(&format!(".{d}")) {
+        return false;
+    }
+    registrable(d).is_some()
+}
+
 pub fn host_of(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let with_scheme = if raw.contains("://") { raw.to_string() } else { format!("https://{raw}") };
@@ -428,9 +449,7 @@ impl VaultData {
         if host.is_empty() {
             return Vec::new();
         }
-        self.active()
-            .filter(|e| e.domains().iter().any(|d| host == *d || host.ends_with(&format!(".{d}"))))
-            .collect()
+        self.active().filter(|e| e.domains().iter().any(|d| strict_match(&host, d))).collect()
     }
 
     pub fn add_attachment(&mut self, id: Uuid, name: &str, mime: &str, data_b64: String) -> crate::Result<Uuid> {
@@ -518,18 +537,19 @@ impl VaultData {
     }
 
     /// Entrées dont une URL correspond au domaine donné (ou à un parent).
+    /// Correspondance large (choix manuel dans l'extension) : même domaine enregistrable
+    /// (ex. `accounts.google.com` et `mail.google.com`), d'après la liste publique des suffixes.
     pub fn for_domain(&self, host: &str) -> Vec<&Entry> {
         let host = host.trim_start_matches("www.").to_lowercase();
         if host.is_empty() {
             return Vec::new();
         }
-        // Le sens « l'entrée est un sous-domaine de la page » exige un nom à au moins deux niveaux.
-        let parent_ok = host.contains('.');
+        let site = registrable(&host);
         self.active()
             .filter(|e| {
                 e.domains()
                     .iter()
-                    .any(|d| host == *d || host.ends_with(&format!(".{d}")) || (parent_ok && d.ends_with(&format!(".{host}"))))
+                    .any(|d| strict_match(&host, d) || (site.is_some() && registrable(d) == site))
             })
             .collect()
     }
@@ -566,6 +586,13 @@ mod tests {
         assert_eq!(v.for_domain("com").len(), 0);
         assert_eq!(v.for_domain("").len(), 0);
         assert_eq!(v.for_domain("trash.fr").len(), 0);
+        v.add(login("P", "d", "https://github.io"));
+        v.add(login("U", "e", "https://shop.example.co.uk"));
+        assert_eq!(v.for_domain_strict("pirate.github.io").len(), 0);
+        assert_eq!(v.for_domain("pirate.github.io").len(), 0);
+        assert_eq!(v.for_domain("www.example.co.uk").len(), 1);
+        assert_eq!(v.for_domain("other.co.uk").len(), 0);
+        assert_eq!(registrable("mail.google.co.uk").as_deref(), Some("google.co.uk"));
     }
 
     #[test]

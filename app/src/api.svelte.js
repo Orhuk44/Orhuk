@@ -57,3 +57,14 @@ export async function qrFromFile(file) {
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return call("decode_qr_image", { dataBase64: btoa(bin) });
 }
+
+// Notification système (si autorisée), sinon simple message dans l'app.
+export async function systemNotify(title, body) {
+  try {
+    const n = await import("@tauri-apps/plugin-notification");
+    let ok = await n.isPermissionGranted();
+    if (!ok) ok = (await n.requestPermission()) === "granted";
+    if (ok) { n.sendNotification({ title, body }); return; }
+  } catch {}
+  notify(`${title} : ${body}`);
+}

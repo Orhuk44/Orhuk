@@ -261,3 +261,24 @@ pub fn sync_transfer_qr(state: State<AppState>) -> R<String> {
     let payload = serde_json::json!({"t": "coffre-fort-sync", "repo": cfg.repo, "path": cfg.path, "token": cfg.token});
     crate::commands::qr_svg(&payload.to_string())
 }
+
+/// Restaure un coffre depuis un fichier de sauvegarde (.cfv) sur un appareil sans coffre.
+#[tauri::command]
+pub async fn restore_file(state: State<'_, AppState>, content: String, password: String, totp_code: Option<String>) -> R<()> {
+    let s = state.0.clone();
+    if s.read_file()?.is_some() {
+        return Err("Un coffre existe déjà ici : crée d'abord un nouveau coffre vide dans la liste des coffres".into());
+    }
+    let enc = vault_core::EncryptedVault::from_json(&content).map_err(|_| "Ce fichier n'est pas une sauvegarde de Coffre-fort".to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut v = enc.unlock(&password).map_err(|e| e.to_string())?;
+        v.verify_totp(totp_code.as_deref()).map_err(|e| e.to_string())?;
+        let sealed = v.seal().map_err(|e| e.to_string())?;
+        s.write_file(&sealed)?;
+        *s.vault.lock().unwrap() = Some(v);
+        s.touch();
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

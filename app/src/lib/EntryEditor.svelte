@@ -18,6 +18,13 @@
     }
   });
 
+  // Cartes : champs expiration et code de sécurité (utilisés par l'extension).
+  $effect(() => {
+    if (f.kind !== "card") return;
+    if (!f.fields.some((x) => /expir/i.test(x.name))) f.fields.push({ name: "Expiration (MM/AA)", value: "", hidden: false });
+    if (!f.fields.some((x) => /cvc|cvv|sécurité|cryptogramme/i.test(x.name))) f.fields.push({ name: "Code de sécurité", value: "", hidden: true });
+  });
+
   let desktop = $state(true);
   onMount(async () => (desktop = await call("is_desktop")));
   function applyOtp(t) {
@@ -55,7 +62,7 @@
       tags: tagText.split(",").map((t) => t.trim()).filter(Boolean),
       totp: f.kind === "login" ? f.totp.trim() || null : null,
       favorite: f.favorite,
-      fields: f.fields.filter((x) => x.name.trim()),
+      fields: f.fields.filter((x) => x.name.trim() && (f.kind !== "card" || x.value.trim() || !/expir|sécurité/i.test(x.name))),
     };
     try {
       const newId = await call("save_entry", { id, input });
@@ -126,7 +133,7 @@
   {/if}
 
   {#if f.kind === "login"}
-    <label for="totp">Clé 2FA (TOTP) : secret base32 ou lien otpauth://</label>
+    <label for="totp">Clé 2FA (TOTP) : secret base32, lien otpauth:// ou steam://secret pour Steam Guard</label>
     <div class="row">
       <input id="totp" class="mono grow" bind:value={f.totp} placeholder="JBSWY3DPEHPK3PXP" autocomplete="off" />
       {#if !desktop}<button type="button" class="icon" onclick={scanOtp} title="Scanner le QR code">📷</button>{/if}

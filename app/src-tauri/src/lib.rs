@@ -6,6 +6,7 @@ mod winsys;
 #[cfg(desktop)]
 mod bridge;
 mod state;
+mod backup;
 mod share;
 mod sync;
 
@@ -17,7 +18,8 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init());
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_autostart::init(
         tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -64,6 +66,11 @@ pub fn run() {
             commands::set_hibp_key,
             share::share_entry,
             commands::open_releases,
+            commands::import_kdbx,
+            backup::backup_get,
+            backup::backup_set,
+            backup::backup_now,
+            sync::restore_file,
             commands::totp_code,
             commands::copy_field,
             commands::copy_text,

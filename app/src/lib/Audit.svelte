@@ -72,7 +72,7 @@
 
   <h3>Fuites de données</h3>
   <div class="card breach">
-    <p class="muted">Compare tes mots de passe aux bases de mots de passe piratés de Have I Been Pwned. Seuls les 5 premiers caractères d'une empreinte de chaque mot de passe sont envoyés : le mot de passe lui-même ne quitte jamais ton appareil.</p>
+    <p class="muted">Compare tes mots de passe aux bases de mots de passe piratés de Have I Been Pwned. Seuls les 5 premiers caractères d'une empreinte de chaque mot de passe sont envoyés : le mot de passe lui-même ne quitte jamais ton appareil. La vérification se refait toute seule une fois par semaine et te prévient en cas de nouvelle fuite.</p>
     <button class="primary" onclick={checkBreaches} disabled={checking}>{checking ? "Vérification…" : "Vérifier les fuites"}</button>
     {#if breachErr}<div class="error">{breachErr}</div>{/if}
     {#if breaches}
@@ -93,12 +93,8 @@
 
   <h3>Adresses e-mail piratées</h3>
   <div class="card breach">
-    {#if !keySet}
-      <p class="muted">Vérifie si les adresses e-mail de ton coffre apparaissent dans des fuites de sites. Have I Been Pwned exige pour cela une clé API personnelle (payante, environ 4 € par mois) : ajoute-la dans Réglages › Sécurité.</p>
-    {:else}
-      <p class="muted">Les adresses e-mail de tes identifiants et identités sont envoyées à Have I Been Pwned (pas les mots de passe). Compte environ 7 secondes par adresse.</p>
-      <button class="primary" onclick={checkEmails} disabled={checkingMail}>{checkingMail ? "Vérification…" : "Vérifier mes adresses e-mail"}</button>
-    {/if}
+    <p class="muted">Vérifie si les adresses e-mail de tes identifiants et identités apparaissent dans des fuites de sites. Les adresses (jamais les mots de passe) sont envoyées à {keySet ? "Have I Been Pwned, avec ta clé API" : "XposedOrNot, un service gratuit (25 adresses par heure)"}.</p>
+    <button class="primary" onclick={checkEmails} disabled={checkingMail}>{checkingMail ? "Vérification…" : "Vérifier mes adresses e-mail"}</button>
     {#if mailErr}<div class="error">{mailErr}</div>{/if}
     {#if emails}
       {#if emails.length === 0}<p class="muted">Aucune adresse e-mail trouvée dans le coffre.</p>{/if}
@@ -109,7 +105,7 @@
             {:else}<span class="tag" style="color:var(--ok)">aucune fuite</span>{/if}
           </div>
           {#each m.breaches as b}
-            <div class="small muted">• {b.title} ({b.date.slice(0, 4)}) : {b.data.join(", ")}</div>
+            <div class="small muted">• {b.title}{b.date ? ` (${b.date.slice(0, 4)})` : ""}{b.data.length ? ` : ${b.data.join(", ")}` : ""}</div>
           {/each}
         </div>
       {/each}
