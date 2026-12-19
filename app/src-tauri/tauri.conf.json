@@ -28,7 +28,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -37,8 +40,26 @@
       "icons/icon.ico"
     ],
     "windows": {
-      "nsis": { "installMode": "currentUser", "languages": ["French"] },
-      "wix": { "language": "fr-FR" }
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "French"
+        ]
+      },
+      "wix": {
+        "language": "fr-FR"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVDNTA5RTJDMDJENUNDMkUKUldRdXpOVUNMSjVRWEludkVUWjNPWkVaUjlpei9PSXdTdDJUeDkwQWxTTlVDNGE0VENKSnoyeVIK",
+      "endpoints": [
+        "https://github.com/Orhuk44/Orhuk/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

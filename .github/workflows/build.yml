@@ -37,7 +37,20 @@ jobs:
         run: npm ci
       - name: Build Tauri
         working-directory: app
-        run: npx tauri build
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+            # Fichiers signés pour la mise à jour automatique.
+            '{"bundle":{"createUpdaterArtifacts":true}}' | Set-Content -Encoding utf8NoBOM updater.conf.json
+            npx tauri build --config updater.conf.json
+          } else {
+            Write-Host "::warning::Secret TAURI_SIGNING_PRIVATE_KEY absent : pas de mise à jour automatique pour cette version"
+            npx tauri build
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Rassembler les fichiers
         shell: pwsh
         run: |
@@ -45,6 +58,21 @@ jobs:
           Copy-Item target/release/coffre-fort.exe out/Coffre-fort-portable.exe
           Copy-Item target/release/bundle/nsis/*.exe out/
           Copy-Item target/release/bundle/msi/*.msi out/
+          $sig = Get-ChildItem target/release/bundle/nsis/*.exe.sig -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($sig) {
+            $version = (Get-Content app/package.json | ConvertFrom-Json).version
+            $setup = $sig.Name -replace '\.sig$', ''
+            $manifest = [ordered]@{
+              version = $version
+              notes = "Coffre-fort $version"
+              pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+              platforms = @{ "windows-x86_64" = @{
+                signature = (Get-Content $sig.FullName -Raw).Trim()
+                url = "https://github.com/${{ github.repository }}/releases/download/v$version/$setup"
+              } }
+            }
+            $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM out/latest.json
+          }
           Get-ChildItem out
       - uses: actions/upload-artifact@v4
         with:
@@ -113,7 +141,10 @@ jobs:
           if [ -n "$KS_B64" ]; then
             echo "$KS_B64" | base64 -d > /tmp/ks.jks; KS=/tmp/ks.jks; PASS="$KS_PASS_SECRET"
           else
-            KS=app/android-signing/coffre-fort.jks; PASS=coffre-fort-android
+            # Sans les secrets, clé jetable : l'APK s'installe mais ne met pas à jour une version existante.
+            echo "::warning::Secrets ANDROID_KEYSTORE absents : APK signé avec une clé temporaire"
+            KS=/tmp/tmp.jks; PASS=temporaire-$RANDOM$RANDOM
+            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias tmp -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Coffre-fort temporaire" -noprompt
           fi
           IN=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
           echo "APK : $IN"
@@ -166,3 +197,4 @@ jobs:
             - **Coffre-fort_*_x64-setup.exe** ou **.msi** : installeurs Windows
             - **Coffre-fort.apk** : Android
             - **coffre-fort-extension.zip** : extension navigateur (voir le README)
+            - **latest.json** : utilisé par la mise à jour automatique

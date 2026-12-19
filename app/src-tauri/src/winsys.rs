@@ -132,11 +132,65 @@ mod imp {
         }
     }
 
+    // --- Windows Hello et DPAPI ---------------------------------------------
+
+    /// Windows Hello (empreinte, visage ou PIN Windows) est-il configuré ?
+    pub fn hello_available() -> bool {
+        use windows::Security::Credentials::UI::{UserConsentVerifier, UserConsentVerifierAvailability};
+        UserConsentVerifier::CheckAvailabilityAsync()
+            .and_then(|op| op.join())
+            .map(|a| a == UserConsentVerifierAvailability::Available)
+            .unwrap_or(false)
+    }
+
+    /// Affiche la demande Windows Hello au-dessus de la fenêtre `hwnd`.
+    pub fn hello_verify(hwnd: isize, message: &str) -> Result<bool, String> {
+        use windows::core::{factory, HSTRING};
+        use windows_future::IAsyncOperation;
+        use windows::Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
+        let interop = factory::<UserConsentVerifier, IUserConsentVerifierInterop>().map_err(|e| e.to_string())?;
+        let op: IAsyncOperation<UserConsentVerificationResult> =
+            unsafe { interop.RequestVerificationForWindowAsync(HWND(hwnd as _), &HSTRING::from(message)) }.map_err(|e| e.to_string())?;
+        let r = op.join().map_err(|e| e.to_string())?;
+        Ok(r == UserConsentVerificationResult::Verified)
+    }
+
+    fn dpapi(data: &[u8], protect: bool) -> Result<Vec<u8>, String> {
+        use windows::Win32::Foundation::{LocalFree, HLOCAL};
+        use windows::Win32::Security::Cryptography::{
+            CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        };
+        let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        unsafe {
+            if protect {
+                CryptProtectData(&input, windows::core::w!("Coffre-fort"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+            } else {
+                CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+            }
+            .map_err(|e| e.to_string())?;
+            let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+            let _ = LocalFree(Some(HLOCAL(out.pbData as _)));
+            Ok(v)
+        }
+    }
+
+    /// Chiffre des octets pour le compte Windows courant (DPAPI).
+    pub fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
+        dpapi(data, true)
+    }
+    pub fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
+        dpapi(data, false)
+    }
+
     pub const TAB: u16 = windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
     pub const ENTER: u16 = windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 }
 
 #[cfg(not(windows))]
+#[allow(dead_code)]
 mod imp {
     pub fn session_locked() -> bool {
         false
@@ -150,6 +204,18 @@ mod imp {
     pub fn press(_vk: u16) {}
     pub fn copy_secret(_text: &str) -> bool {
         false
+    }
+    pub fn hello_available() -> bool {
+        false
+    }
+    pub fn hello_verify(_hwnd: isize, _message: &str) -> Result<bool, String> {
+        Err("Windows Hello n'existe que sous Windows".into())
+    }
+    pub fn protect(_data: &[u8]) -> Result<Vec<u8>, String> {
+        Err("indisponible".into())
+    }
+    pub fn unprotect(_data: &[u8]) -> Result<Vec<u8>, String> {
+        Err("indisponible".into())
     }
     pub const TAB: u16 = 9;
     pub const ENTER: u16 = 13;

@@ -102,6 +102,14 @@ impl Inner {
         }
     }
 
+    /// Déverrouillage par Windows Hello ou empreinte (propre à l'appareil).
+    pub fn bio_path(&self) -> PathBuf {
+        match self.current_id().as_str() {
+            "principal" => self.dir.join("biometrie.json"),
+            id => self.dir.join("coffres").join(format!("{id}.biometrie.json")),
+        }
+    }
+
     pub fn touch(&self) {
         *self.last_activity.lock().unwrap() = Instant::now();
     }

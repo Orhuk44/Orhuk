@@ -993,3 +993,43 @@ pub async fn import_kdbx(state: State<'_, AppState>, data_base64: String, passwo
     }
     state.0.mutate(|v| import::import_kdbx(&mut v.data, &bytes, &password).map_err(e))
 }
+
+#[derive(Serialize)]
+pub struct UpdateInfo {
+    /// Mise à jour intégrée possible (version installée sur Windows).
+    pub installer: bool,
+    pub current: String,
+    pub latest: Option<String>,
+    pub url: Option<String>,
+}
+
+/// Version installée par l'installeur Windows (NSIS ou MSI) plutôt que l'exe portable ?
+fn installed_copy() -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let Some(dir) = exe.parent() else { return false };
+    dir.join("uninstall.exe").exists() || dir.to_string_lossy().to_lowercase().contains("program files")
+}
+
+/// Dernière version publiée (dépôt public), pour Android et l'exe portable.
+#[tauri::command]
+pub async fn update_info(app: AppHandle) -> R<UpdateInfo> {
+    let current = app.package_info().version.to_string();
+    let mut info = UpdateInfo { installer: installed_copy(), current, latest: None, url: None };
+    let client = reqwest::Client::builder()
+        .user_agent("coffre-fort-gestionnaire")
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(e)?;
+    if let Ok(r) = client.get("https://api.github.com/repos/Orhuk44/Orhuk/releases/latest").send().await {
+        if r.status().is_success() {
+            if let Ok(v) = r.json::<serde_json::Value>().await {
+                info.latest = v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string());
+                info.url = v["html_url"].as_str().filter(|u| u.starts_with("https://github.com/")).map(String::from);
+            }
+        }
+    }
+    Ok(info)
+}

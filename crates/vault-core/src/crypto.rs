@@ -18,6 +18,11 @@ impl Key {
     pub fn as_bytes(&self) -> &[u8; KEY_LEN] {
         &self.0
     }
+
+    /// Reconstruit une clé (déverrouillage rapide protégé par le système).
+    pub fn from_slice(b: &[u8]) -> Option<Key> {
+        <[u8; KEY_LEN]>::try_from(b).ok().map(Key)
+    }
 }
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {

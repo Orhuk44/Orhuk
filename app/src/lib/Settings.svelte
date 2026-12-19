@@ -6,6 +6,13 @@
   import Strength from "./Strength.svelte";
   import RecoveryKit from "./RecoveryKit.svelte";
   import { getVersion } from "@tauri-apps/api/app";
+  import { checkForUpdate } from "./updates.js";
+  let updating = $state("");
+  async function updateNow() {
+    updating = "Recherche…";
+    await checkForUpdate(true, (m) => (updating = m));
+    updating = "";
+  }
 
   let theme = $state(localStorage.getItem("theme") === "clair" ? "clair" : "sombre");
   function setTheme() {
@@ -15,6 +22,8 @@
   }
   let version = $state("");
   getVersion().then((v) => (version = v)).catch(() => {});
+  let bio = $state(null);
+  call("bio_status").then((b) => (bio = b)).catch(() => {});
   let backup = $state(null);
   call("backup_get").then((b) => (backup = b)).catch(() => {});
   async function chooseBackupDir() {
@@ -268,6 +277,16 @@
     {#if status}
       <p>{status.has_recovery ? "✅ Une clé de récupération existe." : "⚠️ Aucune clé de récupération : si tu oublies ton mot de passe maître, le coffre sera perdu."}</p>
       <button class:primary={!status.has_recovery} onclick={createRecovery}>{status.has_recovery ? "Générer une nouvelle clé" : "Créer mon kit d'urgence"}</button>
+      {#if bio?.available || bio?.enabled}
+        <h3 style="margin-top:20px">{bio.label === "Windows Hello" ? "Windows Hello" : "Empreinte digitale"} (cet appareil seulement)</h3>
+        <p class="muted">{bio.label === "Windows Hello" ? "Déverrouille avec ton visage, ton empreinte ou ton code PIN Windows. La clé du coffre est protégée par ton compte Windows." : "Déverrouille avec ton empreinte. La clé du coffre est protégée par la puce de sécurité du téléphone."} La 2FA n'est pas redemandée ; elle reste exigée avec le mot de passe maître.</p>
+        {#if bio.enabled}
+          <p>✅ Activé.</p>
+          <button class="danger" onclick={async () => { await call("bio_disable"); bio = await call("bio_status"); }}>Désactiver</button>
+        {:else}
+          <button onclick={async () => { try { await call("bio_enable"); bio = await call("bio_status"); notify("Activé"); } catch (e) { notify(e, "error"); } }}>Activer {bio.label}</button>
+        {/if}
+      {/if}
       <h3 style="margin-top:20px">Code PIN (cet appareil seulement)</h3>
       <p class="muted">Déverrouille plus vite avec un code PIN. Après 3 erreurs, le mot de passe maître est exigé.</p>
       {#if status.pin_enabled}
@@ -373,8 +392,11 @@
   {/if}
   <section class="card">
     <h3>À propos</h3>
-    <p class="muted">Coffre-fort version <b>{version}</b>. Les nouvelles versions sont publiées sur la page « Releases » du dépôt (privé, connexion GitHub nécessaire) : télécharge le nouvel installeur et lance-le, ton coffre est conservé.</p>
-    <button onclick={() => call("open_releases")}>Voir la dernière version</button>
+    <p class="muted">Coffre-fort version <b>{version}</b>. L'app vérifie les nouvelles versions une fois par jour. Sur la version installée de Windows, la mise à jour s'installe toute seule ; sur Android et avec l'exe portable, la page de téléchargement s'ouvre. Ton coffre est conservé.</p>
+    <div class="row wrap">
+      <button class="primary" disabled={!!updating} onclick={updateNow}>{updating || "Rechercher une mise à jour"}</button>
+      <button onclick={() => call("open_releases")}>Page des versions</button>
+    </div>
   </section>
 </div>
 {/if}

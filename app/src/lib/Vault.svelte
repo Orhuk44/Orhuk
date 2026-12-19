@@ -10,6 +10,7 @@
   import Settings from "./Settings.svelte";
   import { KINDS, avatarColor, initial } from "./kinds.js";
   import VaultSwitcher from "./VaultSwitcher.svelte";
+  import { dailyUpdateCheck } from "./updates.js";
 
   let { onLock } = $props();
 
@@ -106,6 +107,7 @@
       hasSync = !!s.sync_repo;
       if (hasSync) sync(true);
       healthCheck(st.vault_name);
+      dailyUpdateCheck();
     })();
     const un = listen("quick-search", () => {
       view = "entries";

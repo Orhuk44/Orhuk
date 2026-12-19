@@ -1,4 +1,5 @@
 <script>
+  import { onMount } from "svelte";
   import { call } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
   import VaultSwitcher from "./VaultSwitcher.svelte";
@@ -11,6 +12,14 @@
     err = ""; busy = true;
     try { await fn(); onDone(); } catch (x) { err = x; } finally { busy = false; }
   }
+  // Windows Hello / empreinte : proposé tout de suite s'il est activé.
+  let bio = $state(null);
+  const unlockBio = () => run(() => call("unlock_bio"));
+  onMount(async () => {
+    try { bio = await call("bio_status"); } catch { bio = null; }
+    // Seulement au lancement de l'app, pas après chaque verrouillage.
+    if (bio?.enabled && bio.available && !window.__bioTried) { window.__bioTried = true; unlockBio(); }
+  });
   const submitPw = (e) => { e.preventDefault(); run(() => call("unlock", { password: pw, totpCode: status.totp_required ? code : null })); };
   const submitPin = (e) => { e.preventDefault(); run(async () => { try { await call("unlock_pin", { pin }); } finally { pin = ""; } }); };
   const submitRec = (e) => {
@@ -25,6 +34,10 @@
     <div style="text-align:center;font-size:40px">🔒</div>
     <h1 style="text-align:center">Coffre verrouillé</h1>
     <div style="margin:10px 0 4px"><VaultSwitcher compact onChanged={onDone} /></div>
+
+    {#if bio?.enabled && bio.available}
+      <button class="primary" style="width:100%;margin:10px 0 2px" disabled={busy} onclick={unlockBio}>🫆 Déverrouiller avec {bio.label}</button>
+    {/if}
 
     {#if mode === "pin"}
       <form onsubmit={submitPin}>

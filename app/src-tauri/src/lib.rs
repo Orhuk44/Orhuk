@@ -7,6 +7,7 @@ mod winsys;
 mod bridge;
 mod state;
 mod backup;
+mod biometric;
 mod share;
 mod sync;
 
@@ -21,12 +22,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init());
     #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+    #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_autostart::init(
         tauri_plugin_autostart::MacosLauncher::LaunchAgent,
         Some(vec!["--minimized"]),
     ));
     #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init()).plugin(tauri_plugin_biometric::init());
     builder
         .setup(|app| {
             let dir = data_dir(app)?;
@@ -67,10 +72,15 @@ pub fn run() {
             share::share_entry,
             commands::open_releases,
             commands::import_kdbx,
+            commands::update_info,
             backup::backup_get,
             backup::backup_set,
             backup::backup_now,
             sync::restore_file,
+            biometric::bio_status,
+            biometric::bio_enable,
+            biometric::bio_disable,
+            biometric::unlock_bio,
             commands::totp_code,
             commands::copy_field,
             commands::copy_text,
