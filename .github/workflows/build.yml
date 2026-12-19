@@ -140,6 +140,8 @@ jobs:
           BT="$ANDROID_HOME/build-tools/34.0.0"
           if [ -n "$KS_B64" ]; then
             echo "$KS_B64" | base64 -d > /tmp/ks.jks; KS=/tmp/ks.jks; PASS="$KS_PASS_SECRET"
+          elif [ -f app/android-signing/coffre-fort.jks ]; then
+            KS=app/android-signing/coffre-fort.jks; PASS=coffre-fort-android
           else
             # Sans les secrets, clé jetable : l'APK s'installe mais ne met pas à jour une version existante.
             echo "::warning::Secrets ANDROID_KEYSTORE absents : APK signé avec une clé temporaire"
