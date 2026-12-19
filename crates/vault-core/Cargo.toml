@@ -24,6 +24,8 @@ data-encoding = "2"
 url = "2"
 psl = "2"
 keepass = "0.18.9"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "std"] }
 
 [dev-dependencies]
+ciborium = "0.2"
 keepass = { version = "0.18", features = ["save_kdbx4"] }

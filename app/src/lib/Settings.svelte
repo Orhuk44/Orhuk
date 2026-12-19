@@ -4,6 +4,7 @@
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { call, notify, copyText } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
+  import EmergencyKit from "./EmergencyKit.svelte";
   import RecoveryKit from "./RecoveryKit.svelte";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdate } from "./updates.js";
@@ -199,6 +200,24 @@
     kitCode = await call("recovery_create");
     await loadStatus(); onChanged();
   }
+  let emergency = $state(null), emHolders = $state(["", "", ""]), emThreshold = $state(2), emKit = $state(null);
+  call("emergency_info").then((i) => (emergency = i)).catch(() => {});
+  async function createEmergency() {
+    const holders = emHolders.map((h) => h.trim()).filter(Boolean);
+    if (emergency && !(await ask("Remplacer l'accès d'urgence actuel ? Les parts déjà remises ne fonctionneront plus.", { title: "Accès d'urgence", kind: "warning", okLabel: "Remplacer", cancelLabel: "Annuler" }))) return;
+    try {
+      const shares = await call("emergency_create", { threshold: Math.min(emThreshold, holders.length), holders });
+      emKit = { shares, holders, threshold: Math.min(emThreshold, holders.length) };
+      emergency = await call("emergency_info");
+      await loadStatus(); onChanged();
+    } catch (e) { notify(e, "error"); }
+  }
+  async function removeEmergency() {
+    if (!(await ask("Supprimer l'accès d'urgence ? Les parts remises à tes proches ne serviront plus à rien.", { title: "Accès d'urgence", kind: "warning", okLabel: "Supprimer", cancelLabel: "Annuler" }))) return;
+    await call("emergency_remove");
+    emergency = null;
+    await loadStatus(); onChanged();
+  }
   async function setPin() {
     try { await call("pin_set", { pin: newPin }); newPin = ""; notify("Code PIN activé sur cet appareil"); await loadStatus(); }
     catch (e) { notify(e, "error"); }
@@ -244,6 +263,7 @@
   </div>
 {/if}
 {#if kitCode}<RecoveryKit code={kitCode} onClose={() => (kitCode = null)} />{/if}
+{#if emKit}<EmergencyKit {...emKit} onClose={() => (emKit = null)} />{/if}
 {#if s}
 <div class="stack">
   <section class="card">
@@ -309,6 +329,27 @@
     {#if status}
       <p>{status.has_recovery ? "✅ Une clé de récupération existe." : "⚠️ Aucune clé de récupération : si tu oublies ton mot de passe maître, le coffre sera perdu."}</p>
       <button class:primary={!status.has_recovery} onclick={createRecovery}>{status.has_recovery ? "Générer une nouvelle clé" : "Créer mon kit d'urgence"}</button>
+      <h3 style="margin-top:20px">Accès d'urgence par des proches</h3>
+      <p class="muted">Découpe une clé d'accès en plusieurs parts, une par personne de confiance. Seules, elles ne servent à rien ; ensemble (par exemple 2 sur 3), elles ouvrent le coffre si tu ne le peux plus. Aucun serveur : tout est sur papier.</p>
+      {#if emergency}
+        <p>✅ {emergency.threshold} parts sur {emergency.holders.length} : {emergency.holders.join(", ")} (créé le {new Date(emergency.created).toLocaleDateString("fr-FR")}).</p>
+      {/if}
+      <details>
+        <summary>{emergency ? "Refaire le partage" : "Configurer"}</summary>
+        {#each emHolders as _, i}
+          <div class="row" style="margin-top:6px"><input class="grow" bind:value={emHolders[i]} placeholder={`Nom du proche ${i + 1}`} />
+          {#if emHolders.length > 2}<button class="icon" onclick={() => emHolders.splice(i, 1)}>✕</button>{/if}</div>
+        {/each}
+        <div class="row" style="margin-top:6px">
+          {#if emHolders.length < 10}<button onclick={() => emHolders.push("")}>+ Ajouter un proche</button>{/if}
+          <label for="emk" style="margin:0">Parts nécessaires</label>
+          <select id="emk" bind:value={emThreshold} style="width:auto">
+            {#each Array.from({ length: Math.max(1, emHolders.filter((h) => h.trim()).length - 1) }, (_, i) => i + 2) as n}<option value={n}>{n}</option>{/each}
+          </select>
+        </div>
+        <button class="primary" style="margin-top:8px" disabled={emHolders.filter((h) => h.trim()).length < 2} onclick={createEmergency}>Créer les parts</button>
+      </details>
+      {#if emergency}<button class="danger" style="margin-top:8px" onclick={removeEmergency}>Supprimer l'accès d'urgence</button>{/if}
       {#if bio?.available || bio?.enabled}
         <h3 style="margin-top:20px">{bio.label === "Windows Hello" ? "Windows Hello" : "Empreinte digitale"} (cet appareil seulement)</h3>
         <p class="muted">{bio.label === "Windows Hello" ? "Déverrouille avec ton visage, ton empreinte ou ton code PIN Windows. La clé du coffre est protégée par ton compte Windows." : "Déverrouille avec ton empreinte. La clé du coffre est protégée par la puce de sécurité du téléphone."} La 2FA n'est pas redemandée ; elle reste exigée avec le mot de passe maître.</p>
@@ -365,6 +406,19 @@
       <input id="tok" type="password" bind:value={token} placeholder="github_pat_…" />
       <button class="primary" style="margin-top:12px" onclick={configureSync} disabled={syncBusy || !repo || !token}>{syncBusy ? "Connexion…" : "Activer la synchro"}</button>
     {/if}
+    <details style="margin-top:14px">
+      <summary>Coffre partagé (famille, couple, équipe)</summary>
+      <p class="muted">Pour partager des mots de passe avec d'autres personnes sans leur ouvrir ton coffre personnel :</p>
+      <ol class="muted">
+        <li>Crée un coffre dédié (menu des coffres → « Nouveau coffre », par ex. « Famille ») avec un mot de passe à partager.</li>
+        <li>Crée sur GitHub une organisation gratuite et un dépôt privé dedans ; invite les autres dans l'organisation. Chacun crée son propre jeton « fine-grained » pour ce dépôt (propriétaire : l'organisation).</li>
+        <li>Active la synchro de ce coffre avec ce dépôt, puis envoie l'invitation ci-dessous. Donne le mot de passe du coffre de vive voix.</li>
+      </ol>
+      <p class="muted">Les modifications de chacun sont fusionnées entrée par entrée. Ton coffre personnel reste séparé.</p>
+      {#if s.sync_repo}
+        <button onclick={() => copyText(`Rejoins le coffre partagé « ${status?.vault_name ?? ""} » dans Coffre-fort : menu des coffres → Nouveau coffre → « Depuis GitHub ». Dépôt : ${s.sync_repo} ; fichier : ${s.sync_path} ; ton propre jeton GitHub ; le mot de passe du coffre (je te le donne de vive voix).`, "Invitation copiée")}>📋 Copier l'invitation</button>
+      {/if}
+    </details>
   </section>
 
   <section class="card">

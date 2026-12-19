@@ -122,6 +122,10 @@ impl Header {
     pub fn has_recovery(&self) -> bool {
         self.keys.iter().any(|k| k.kind == "recovery")
     }
+
+    pub fn has_emergency(&self) -> bool {
+        self.keys.iter().any(|k| k.kind == "emergency")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -198,6 +202,22 @@ impl EncryptedVault {
         Ok(UnlockedVault { header: self.header.clone(), data_key, data })
     }
 
+    /// Déchiffre avec les parts d'accès d'urgence remises aux proches.
+    pub fn unlock_with_emergency(&self, shares: &[String]) -> Result<UnlockedVault> {
+        let w = self
+            .header
+            .keys
+            .iter()
+            .find(|k| k.kind == "emergency")
+            .ok_or_else(|| Error::Invalid("ce coffre n'a pas d'accès d'urgence".into()))?;
+        let mut secret = crate::shamir::combine_text(shares)?;
+        let kek = emergency_kek(&secret);
+        secret.zeroize();
+        let data_key = unwrap(&kek, w).map_err(|_| Error::Invalid("ces parts ne correspondent pas à ce coffre (ou ne sont pas assez nombreuses)".into()))?;
+        let data = self.decrypt_payload(&data_key)?;
+        Ok(UnlockedVault { header: self.header.clone(), data_key, data })
+    }
+
     /// Déchiffre avec une clé de données déjà connue (déverrouillage par PIN, synchro).
     pub fn unlock_with_data_key(&self, data_key: &Key) -> Result<UnlockedVault> {
         let data = self.decrypt_payload(data_key)?;
@@ -211,6 +231,13 @@ fn recovery_kek(code: &str) -> Key {
     let mut h = Sha256::new();
     h.update(b"coffre-fort/recovery/v1:");
     h.update(norm.as_bytes());
+    Key(h.finalize().into())
+}
+
+fn emergency_kek(secret: &[u8]) -> Key {
+    let mut h = Sha256::new();
+    h.update(b"coffre-fort/emergency/v1:");
+    h.update(secret);
     Key(h.finalize().into())
 }
 
@@ -300,6 +327,29 @@ impl UnlockedVault {
         self.header.keys.push(w);
         self.header.keys_changed = crate::now_ms();
         Ok(code)
+    }
+
+    /// Crée (ou remplace) l'accès d'urgence : un secret aléatoire de 256 bits
+    /// protège la clé de données, et il est découpé en parts pour des proches
+    /// (`threshold` d'entre elles suffisent). Renvoie le texte des parts.
+    pub fn new_emergency_access(&mut self, threshold: u8, holders: Vec<String>) -> Result<Vec<String>> {
+        let n = u8::try_from(holders.len()).map_err(|_| Error::Invalid("trop de proches".into()))?;
+        let mut secret = crypto::random_bytes::<32>();
+        let shares = crate::shamir::split(&secret, threshold, n);
+        let w = wrap(&emergency_kek(&secret), &self.data_key, "emergency", None);
+        secret.zeroize();
+        let (shares, w) = (shares?, w?);
+        self.header.keys.retain(|k| k.kind != "emergency");
+        self.header.keys.push(w);
+        self.header.keys_changed = crate::now_ms();
+        self.data.settings.emergency = Some(crate::model::EmergencyInfo { threshold, holders, created: crate::now_ms() });
+        Ok(shares.iter().map(|(x, d)| crate::shamir::encode_share(threshold, *x, d)).collect())
+    }
+
+    pub fn remove_emergency_access(&mut self) {
+        self.header.keys.retain(|k| k.kind != "emergency");
+        self.header.keys_changed = crate::now_ms();
+        self.data.settings.emergency = None;
     }
 
     pub fn remove_recovery_key(&mut self) {
@@ -415,6 +465,31 @@ mod tests {
         assert!(enc.unlock_with_recovery("AAAA-BBBB").is_err());
         let u = enc.unlock_with_recovery(&code.to_lowercase().replace('-', " ")).unwrap();
         assert_eq!(u.data_key().as_bytes(), v.data_key().as_bytes());
+    }
+
+    #[test]
+    fn emergency_access_unlocks_with_enough_shares() {
+        let mut v = UnlockedVault::create_with("correct horse battery", fast()).unwrap();
+        let holders = vec!["Alice".to_string(), "Bob".into(), "Chloé".into()];
+        let shares = v.new_emergency_access(2, holders).unwrap();
+        assert_eq!(shares.len(), 3);
+        assert_eq!(v.data.settings.emergency.as_ref().unwrap().threshold, 2);
+        let enc = v.seal().unwrap();
+        assert!(enc.header.has_emergency());
+        assert!(enc.unlock_with_emergency(&shares[..1]).is_err());
+        let u = enc.unlock_with_emergency(&[shares[2].clone(), shares[0].clone()]).unwrap();
+        assert_eq!(u.data_key().as_bytes(), v.data_key().as_bytes());
+        // Parts d'un autre partage : refusées.
+        let mut other = UnlockedVault::create_with("correct horse battery", fast()).unwrap();
+        let foreign = other.new_emergency_access(2, vec!["A".into(), "B".into()]).unwrap();
+        assert!(enc.unlock_with_emergency(&foreign).is_err());
+        // Un nouveau partage remplace l'ancien.
+        let fresh = v.new_emergency_access(2, vec!["A".into(), "B".into()]).unwrap();
+        let enc = v.seal().unwrap();
+        assert!(enc.unlock_with_emergency(&shares[..2]).is_err());
+        assert!(enc.unlock_with_emergency(&fresh).is_ok());
+        v.remove_emergency_access();
+        assert!(!v.seal().unwrap().header.has_emergency());
     }
 
     #[test]

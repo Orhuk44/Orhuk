@@ -6,7 +6,51 @@ import { api } from "./api.js";
 const store = chrome.storage.session ?? chrome.storage.local;
 const key = (tabId) => `pending-${tabId}`;
 
+// --- Clés d'accès (passkeys) -------------------------------------------------
+// La page demande ; l'extension ouvre sa propre fenêtre de confirmation, qui
+// renvoie le résultat directement à l'onglet (voir passkey.js).
+async function passkeyRequest(msg, sender) {
+  const { passkeys = true } = await chrome.storage.local.get("passkeys");
+  if (!passkeys || sender.frameId !== 0 || !sender.tab?.id || !sender.url) return { fallback: true };
+  const origin = new URL(sender.url).origin;
+  if (!origin.startsWith("https://")) return { fallback: true };
+  const o = msg.options || {};
+  const rpId = msg.kind === "get" ? o.rpId : o.rp?.id;
+  if (typeof rpId !== "string" || typeof o.challenge !== "string") return { fallback: true };
+  let list;
+  try {
+    list = await api("/passkey/list", { rpId, origin, allow: msg.kind === "get" ? o.allow || [] : [] });
+  } catch {
+    return { fallback: true }; // application absente ou extension non appairée
+  }
+  if (msg.kind === "get" && !list.locked && !list.passkeys.length) return { fallback: true };
+  const reqId = crypto.randomUUID();
+  await store.set({ [`pk-${reqId}`]: { tabId: sender.tab.id, origin, kind: msg.kind, options: o } });
+  const win = await chrome.windows.create({ url: `passkey.html?req=${reqId}`, type: "popup", width: 420, height: 480, focused: true });
+  await store.set({ [`pkwin-${win.id}`]: reqId });
+  return { pending: true, reqId };
+}
+
+// Fenêtre fermée sans choix : la demande est annulée.
+chrome.windows.onRemoved.addListener(async (winId) => {
+  const wk = `pkwin-${winId}`;
+  const reqId = (await store.get(wk))[wk];
+  if (!reqId) return;
+  await store.remove(wk);
+  const k = `pk-${reqId}`;
+  const req = (await store.get(k))[k];
+  if (!req) return;
+  await store.remove(k);
+  try {
+    await chrome.tabs.sendMessage(req.tabId, { type: "passkey-result", reqId, result: { error: "Opération annulée", name: "NotAllowedError" } });
+  } catch {}
+});
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg?.type === "passkey") {
+    passkeyRequest(msg, sender).then(reply, () => reply({ fallback: true }));
+    return true;
+  }
   const url = sender.tab?.url;
   const tabId = sender.tab?.id;
   if (!url || sender.frameId !== 0) return false;

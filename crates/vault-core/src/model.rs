@@ -100,6 +100,9 @@ pub struct Entry {
     /// Date du dernier changement de mot de passe (pour l'audit).
     #[serde(default)]
     pub password_changed: i64,
+    /// Clés d'accès (passkeys WebAuthn) de ce compte.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passkeys: Vec<crate::passkey::Passkey>,
 }
 
 impl Drop for Entry {
@@ -111,6 +114,9 @@ impl Drop for Entry {
         }
         for h in self.history.iter_mut() {
             h.password.zeroize();
+        }
+        for p in self.passkeys.iter_mut() {
+            p.private_key.zeroize();
         }
     }
 }
@@ -207,6 +213,7 @@ impl Entry {
             created: now,
             modified: now,
             password_changed: now,
+            passkeys: Vec::new(),
         }
     }
 
@@ -336,11 +343,24 @@ pub struct Settings {
     /// Clé API Have I Been Pwned (facultative) pour surveiller les adresses e-mail.
     #[serde(default)]
     pub hibp_api_key: Option<String>,
+    /// Accès d'urgence par des proches (parts du secret distribuées).
+    #[serde(default)]
+    pub emergency: Option<EmergencyInfo>,
+}
+
+/// Description du partage d'accès d'urgence (le secret lui-même n'est pas gardé).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EmergencyInfo {
+    /// Nombre de parts nécessaires.
+    pub threshold: u8,
+    /// Nom des proches (une part chacun).
+    pub holders: Vec<String>,
+    pub created: i64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { auto_lock_secs: 300, clipboard_clear_secs: 20, unlock_totp_secret: None, sync: None, hibp_api_key: None }
+        Settings { auto_lock_secs: 300, clipboard_clear_secs: 20, unlock_totp_secret: None, sync: None, hibp_api_key: None, emergency: None }
     }
 }
 
@@ -616,7 +636,7 @@ mod tests {
         v.add(login("G", "a", "https://accounts.google.com/login"));
         v.add(login("B", "b", "https://www.banque.fr"));
         let t = v.add(login("T", "c", "https://trash.fr")).id;
-        v.trash(t);
+        v.trash(t).unwrap();
         assert_eq!(v.for_domain_strict("banque.fr").len(), 1);
         assert_eq!(v.for_domain_strict("mail.banque.fr").len(), 1);
         assert_eq!(v.for_domain_strict("banque.fr.evil.com").len(), 0);

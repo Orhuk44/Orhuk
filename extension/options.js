@@ -21,3 +21,6 @@ auto.addEventListener("change", () => chrome.storage.local.set({ autofill: auto.
 const offer = document.getElementById("offerSave");
 chrome.storage.local.get("offerSave").then(({ offerSave = true }) => (offer.checked = offerSave));
 offer.addEventListener("change", () => chrome.storage.local.set({ offerSave: offer.checked }));
+const pks = document.getElementById("passkeys");
+chrome.storage.local.get("passkeys").then(({ passkeys = true }) => (pks.checked = passkeys));
+pks.addEventListener("change", () => chrome.storage.local.set({ passkeys: pks.checked }));

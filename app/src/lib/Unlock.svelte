@@ -60,13 +60,17 @@
       </form>
       <div class="row" style="justify-content:space-between">
         {#if status.pin_enabled}<button class="ghost link" onclick={() => { mode = "pin"; err = ""; }}>Code PIN</button>{:else}<span></span>{/if}
-        {#if status.has_recovery}<button class="ghost link" onclick={() => { mode = "recovery"; err = ""; }}>Mot de passe oublié ?</button>{/if}
+        {#if status.has_recovery || status.has_emergency}<button class="ghost link" onclick={() => { mode = "recovery"; err = ""; }}>Mot de passe oublié ?</button>{/if}
       </div>
     {:else}
       <form onsubmit={submitRec}>
-        <p class="muted">Saisis la clé de récupération de ton kit d'urgence, puis choisis un nouveau mot de passe maître.</p>
-        <label for="rec">Clé de récupération</label>
-        <input id="rec" class="mono" bind:value={rec} placeholder="XXXX-XXXX-XXXX-…" autocomplete="off" />
+        <p class="muted">Saisis la clé de récupération de ton kit d'urgence{status.has_emergency ? ", ou les parts d'accès d'urgence de tes proches (une par ligne)" : ""}, puis choisis un nouveau mot de passe maître.</p>
+        <label for="rec">{status.has_emergency ? "Clé de récupération ou parts d'urgence" : "Clé de récupération"}</label>
+        {#if status.has_emergency}
+          <textarea id="rec" class="mono" rows="4" bind:value={rec} placeholder={"XXXX-XXXX-…\nou\nCF-2-1-…\nCF-2-3-…"} autocomplete="off"></textarea>
+        {:else}
+          <input id="rec" class="mono" bind:value={rec} placeholder="XXXX-XXXX-XXXX-…" autocomplete="off" />
+        {/if}
         <label for="np">Nouveau mot de passe maître</label>
         <input id="np" type="password" bind:value={np} autocomplete="new-password" />
         <Strength password={np} />

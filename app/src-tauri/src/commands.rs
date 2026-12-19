@@ -28,6 +28,7 @@ pub struct Status {
     pub path: String,
     pub pin_enabled: bool,
     pub has_recovery: bool,
+    pub has_emergency: bool,
 }
 
 #[tauri::command]
@@ -43,6 +44,7 @@ pub fn status(state: State<AppState>) -> R<Status> {
         unlocked: s.vault.lock().unwrap().is_some(),
         totp_required: file.as_ref().map(|f| f.header.totp).unwrap_or(false),
         has_recovery: file.as_ref().map(|f| f.header.has_recovery()).unwrap_or(false),
+        has_emergency: file.as_ref().map(|f| f.header.has_emergency()).unwrap_or(false),
         path: s.vault_path().display().to_string(),
         pin_enabled: s.pin_path().exists(),
     })
@@ -220,7 +222,25 @@ pub fn get_entry(state: State<AppState>, id: Uuid) -> R<Entry> {
         for a in x.attachments.iter_mut() {
             a.data.clear();
         }
+        // Les clés privées des passkeys ne quittent jamais le cœur.
+        for p in x.passkeys.iter_mut() {
+            p.private_key.clear();
+        }
         Ok(x)
+    })
+}
+
+#[tauri::command]
+pub fn passkey_delete(state: State<AppState>, id: Uuid, credential_id: String) -> R<()> {
+    state.0.mutate(|v| {
+        let e = v.data.entries.iter_mut().find(|e| e.id == id).ok_or("Entrée introuvable")?;
+        let before = e.passkeys.len();
+        e.passkeys.retain(|p| p.credential_id != credential_id);
+        if e.passkeys.len() == before {
+            return Err("Clé d'accès introuvable".into());
+        }
+        e.modified = now_ms();
+        Ok(())
     })
 }
 
@@ -760,6 +780,29 @@ pub fn recovery_create(state: State<AppState>) -> R<String> {
     state.0.mutate(|v| v.new_recovery_key().map_err(e))
 }
 
+/// Accès d'urgence : renvoie une part par proche (à imprimer et remettre).
+#[tauri::command]
+pub fn emergency_create(state: State<AppState>, threshold: u8, holders: Vec<String>) -> R<Vec<String>> {
+    let holders: Vec<String> = holders.into_iter().map(|h| h.trim().to_string()).filter(|h| !h.is_empty()).collect();
+    if holders.len() < 2 {
+        return Err("Indique au moins deux proches".into());
+    }
+    state.0.mutate(|v| v.new_emergency_access(threshold, holders).map_err(e))
+}
+
+#[tauri::command]
+pub fn emergency_info(state: State<AppState>) -> R<Option<vault_core::model::EmergencyInfo>> {
+    state.0.with_vault(|v| Ok(v.data.settings.emergency.clone()))
+}
+
+#[tauri::command]
+pub fn emergency_remove(state: State<AppState>) -> R<()> {
+    state.0.mutate(|v| {
+        v.remove_emergency_access();
+        Ok(())
+    })
+}
+
 #[tauri::command]
 pub fn recovery_remove(state: State<AppState>) -> R<()> {
     state.0.mutate(|v| {
@@ -774,7 +817,13 @@ pub async fn recover_and_reset(state: State<'_, AppState>, code: String, new_pas
     let s = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let enc = s.read_file()?.ok_or("Aucun coffre")?;
-        let mut v = enc.unlock_with_recovery(&code).map_err(e)?;
+        // Clé de récupération, ou parts d'accès d'urgence (une par ligne).
+        let shares: Vec<String> = code.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+        let mut v = if shares.iter().any(|l| l.to_uppercase().starts_with("CF-")) {
+            enc.unlock_with_emergency(&shares).map_err(e)?
+        } else {
+            enc.unlock_with_recovery(&code).map_err(e)?
+        };
         v.change_password(&new_password).map_err(e)?;
         let sealed = v.seal().map_err(e)?;
         s.write_file(&sealed)?;

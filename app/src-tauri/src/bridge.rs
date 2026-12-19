@@ -41,7 +41,9 @@ pub fn start(state: AppState, app: tauri::AppHandle) {
         };
         for mut req in server.incoming_requests() {
             let (code, body) = handle(&state.0, &mut req);
-            if req.url() == "/save" && matches!(body["status"].as_str(), Some("created" | "updated")) {
+            let changed = (req.url() == "/save" && matches!(body["status"].as_str(), Some("created" | "updated")))
+                || (req.url() == "/passkey/create" && body["credentialId"].is_string());
+            if changed {
                 use tauri::Emitter;
                 let _ = app.emit("vault-changed", ());
             }
@@ -81,6 +83,9 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
 
     if path == "/save" {
         return save_login(s, &body);
+    }
+    if let Some(op) = path.strip_prefix("/passkey/") {
+        return passkey(s, op, &body);
     }
     if path == "/generate" {
         let length = body["length"].as_u64().unwrap_or(20).clamp(8, 64) as usize;
@@ -244,7 +249,183 @@ fn save_login(s: &Inner, body: &Value) -> (u16, Value) {
     }
 }
 
+/// Clés d'accès (passkeys) : liste, création, signature.
+/// L'origine est celle de l'onglet, fournie par l'extension et vérifiée ici
+/// (elle doit appartenir au rpId).
+fn passkey(s: &Inner, op: &str, body: &Value) -> (u16, Value) {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64U;
+    use vault_core::passkey;
+    let rp_id = body["rpId"].as_str().unwrap_or("").trim().to_lowercase();
+    let origin = body["origin"].as_str().unwrap_or("");
+    if !passkey::origin_allowed(origin, &rp_id) {
+        return (400, json!({"error": "site non autorisé pour cette clé d'accès"}));
+    }
+    let client_data = body["clientDataJSON"].as_str().and_then(|c| B64U.decode(c).ok()).unwrap_or_default();
+    let mut g = s.vault.lock().unwrap();
+    let Some(v) = g.as_mut() else {
+        return (200, json!({"locked": true}));
+    };
+    let ids: Vec<String> = body["allow"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    match op {
+        "list" => {
+            let list: Vec<Value> = v
+                .data
+                .active()
+                .flat_map(|e| e.passkeys.iter().map(move |p| (e, p)))
+                .filter(|(_, p)| p.rp_id == rp_id && (ids.is_empty() || ids.contains(&p.credential_id)))
+                .map(|(e, p)| json!({"entryId": e.id, "title": e.title, "credentialId": p.credential_id, "userName": p.user_name, "displayName": p.user_display_name}))
+                .collect();
+            (200, json!({"locked": false, "passkeys": list}))
+        }
+        "create" => {
+            // Une clé existe déjà pour ce compte (excludeCredentials) : refus.
+            let exists = v.data.active().any(|e| e.passkeys.iter().any(|p| p.rp_id == rp_id && ids.contains(&p.credential_id)));
+            if exists {
+                return (409, json!({"error": "Une clé d'accès existe déjà pour ce compte dans Coffre-fort"}));
+            }
+            let user = &body["user"];
+            let reg = match passkey::register(
+                &rp_id,
+                body["rpName"].as_str().unwrap_or(&rp_id),
+                user["id"].as_str().unwrap_or(""),
+                user["name"].as_str().unwrap_or(""),
+                user["displayName"].as_str().unwrap_or(""),
+                &client_data,
+            ) {
+                Ok(r) => r,
+                Err(e) => return (400, json!({"error": e.to_string()})),
+            };
+            let pk = reg.passkey.clone();
+            // Rattache la clé à l'identifiant existant du même compte, sinon nouvelle entrée.
+            let user_name = pk.user_name.clone();
+            let target = v
+                .data
+                .for_domain(&rp_id)
+                .into_iter()
+                .find(|e| e.kind == vault_core::model::EntryKind::Login && !user_name.is_empty() && e.username.eq_ignore_ascii_case(&user_name))
+                .map(|e| e.id);
+            let id = match target {
+                Some(id) => id,
+                None => {
+                    v.data
+                        .add(vault_core::EntryInput {
+                            title: if pk.rp_name.is_empty() { rp_id.clone() } else { pk.rp_name.clone() },
+                            username: user_name,
+                            urls: vec![format!("https://{rp_id}")],
+                            ..Default::default()
+                        })
+                        .id
+                }
+            };
+            if let Some(e) = v.data.entries.iter_mut().find(|e| e.id == id) {
+                e.passkeys.push(pk.clone());
+                e.modified = now_ms();
+            }
+            if let Err(e) = v.seal().map_err(|e| e.to_string()).and_then(|enc| s.write_file(&enc)) {
+                return (500, json!({"error": e}));
+            }
+            (
+                200,
+                json!({
+                    "credentialId": pk.credential_id,
+                    "attestationObject": B64U.encode(&reg.attestation_object),
+                    "authenticatorData": B64U.encode(&reg.authenticator_data),
+                    "publicKey": B64U.encode(&reg.public_key_spki),
+                    "publicKeyAlgorithm": -7,
+                    "entryId": id,
+                }),
+            )
+        }
+        "get" => {
+            let cred = body["credentialId"].as_str().unwrap_or("");
+            let found = v.data.active().flat_map(|e| e.passkeys.iter()).find(|p| p.rp_id == rp_id && p.credential_id == cred).cloned();
+            let Some(p) = found else {
+                return (404, json!({"error": "clé d'accès introuvable"}));
+            };
+            match passkey::assert(&p, &client_data) {
+                Ok(a) => (
+                    200,
+                    json!({
+                        "credentialId": p.credential_id,
+                        "authenticatorData": B64U.encode(&a.authenticator_data),
+                        "signature": B64U.encode(&a.signature),
+                        "userHandle": p.user_handle,
+                    }),
+                ),
+                Err(e) => (400, json!({"error": e.to_string()})),
+            }
+        }
+        _ => (404, json!({"error": "inconnu"})),
+    }
+}
+
 fn drop_touch(_s: &Inner) {
     // L'utilisation de l'extension ne repousse pas le verrouillage automatique :
     // seule l'activité dans l'application compte.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64U;
+
+    fn cd(kind: &str, origin: &str) -> String {
+        B64U.encode(format!(r#"{{"type":"{kind}","challenge":"Y2hhbGxlbmdl","origin":"{origin}","crossOrigin":false}}"#))
+    }
+
+    #[test]
+    fn passkeys_via_bridge() {
+        let dir = std::env::temp_dir().join(format!("cf-bridge-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = crate::state::AppState::new(dir.clone());
+        let s = &state.0;
+        let body = |extra: Value| {
+            let mut b = json!({"rpId": "example.com", "origin": "https://example.com"});
+            b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            b
+        };
+        // Coffre verrouillé.
+        assert_eq!(passkey(s, "list", &body(json!({}))).1["locked"], true);
+
+        let mut v = vault_core::UnlockedVault::create_with("motdepasse-test-long", vault_core::KdfParams::new_default()).unwrap();
+        v.data.add(vault_core::EntryInput { title: "Ex".into(), username: "moi@ex.com".into(), password: "pw".into(), urls: vec!["https://example.com".into()], ..Default::default() });
+        s.write_file(&v.seal().unwrap()).unwrap();
+        *s.vault.lock().unwrap() = Some(v);
+
+        // Origine qui ne correspond pas au site : refus.
+        assert_eq!(passkey(s, "list", &json!({"rpId": "example.com", "origin": "https://pirate.com"})).0, 400);
+
+        let user = json!({"id": B64U.encode(b"u1"), "name": "moi@ex.com", "displayName": "Moi"});
+        let (code, r) = passkey(s, "create", &body(json!({"rpName": "Exemple", "user": user, "clientDataJSON": cd("webauthn.create", "https://example.com")})));
+        assert_eq!(code, 200, "{r}");
+        let cred = r["credentialId"].as_str().unwrap().to_string();
+        // Rattachée à l'identifiant existant du même compte.
+        {
+            let g = s.vault.lock().unwrap();
+            let v = g.as_ref().unwrap();
+            assert_eq!(v.data.active().count(), 1);
+            assert_eq!(v.data.active().next().unwrap().passkeys.len(), 1);
+        }
+        // Une deuxième création pour le même compte est refusée (excludeCredentials).
+        let (code, _) = passkey(s, "create", &body(json!({"user": user, "allow": [cred.clone()], "clientDataJSON": cd("webauthn.create", "https://example.com")})));
+        assert_eq!(code, 409);
+
+        let (_, l) = passkey(s, "list", &body(json!({})));
+        assert_eq!(l["passkeys"].as_array().unwrap().len(), 1);
+        let (_, l) = passkey(s, "list", &body(json!({"allow": ["autre"]})));
+        assert_eq!(l["passkeys"].as_array().unwrap().len(), 0);
+
+        let (code, a) = passkey(s, "get", &body(json!({"credentialId": cred, "clientDataJSON": cd("webauthn.get", "https://example.com")})));
+        assert_eq!(code, 200, "{a}");
+        assert_eq!(a["userHandle"], B64U.encode(b"u1"));
+        // clientDataJSON d'un autre site : refus.
+        let (code, _) = passkey(s, "get", &body(json!({"credentialId": cred, "clientDataJSON": cd("webauthn.get", "https://pirate.com")})));
+        assert_eq!(code, 400);
+
+        // La clé est bien enregistrée dans le fichier.
+        let enc = s.read_file().unwrap().unwrap();
+        let v = enc.unlock("motdepasse-test-long").unwrap();
+        assert_eq!(v.data.active().next().unwrap().passkeys[0].credential_id, cred);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

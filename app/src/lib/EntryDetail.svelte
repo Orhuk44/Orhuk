@@ -25,6 +25,15 @@
     try { code = await call("totp_code", { id }); } catch { code = null; }
   }
 
+  async function deletePasskey(p) {
+    if (!(await ask(`Supprimer la clé d'accès de ${p.rp_id} (${p.user_name || "compte"}) ? Tu ne pourras plus t'y connecter avec elle.`, { title: "Clé d'accès", kind: "warning", okLabel: "Supprimer", cancelLabel: "Annuler" }))) return;
+    try {
+      await call("passkey_delete", { id, credentialId: p.credential_id });
+      entry = await call("get_entry", { id });
+      notify("Clé d'accès supprimée");
+    } catch (e) { notify(e, "error"); }
+  }
+
   async function del() {
     await call("delete_entry", { id });
     notify("Mis à la corbeille");
@@ -112,6 +121,16 @@
         <button class="danger" onclick={del}>🗑️ Corbeille</button>
       {/if}
     </div>
+
+    {#if entry.passkeys?.length}
+      <div class="field">
+        <div class="k">Clés d'accès (passkeys)</div>
+        {#each entry.passkeys as p}
+          <div class="row"><span class="grow">🔑 {p.rp_id} · {p.user_name || p.user_display_name || "compte"} <span class="muted small">créée le {new Date(p.created).toLocaleDateString("fr-FR")}</span></span>
+          {#if !trashed}<button class="icon danger" onclick={() => deletePasskey(p)}>Supprimer</button>{/if}</div>
+        {/each}
+      </div>
+    {/if}
 
     {#if entry.kind === "ssh"}
       {#if entry.ssh_public_key}

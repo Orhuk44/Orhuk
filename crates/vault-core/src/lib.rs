@@ -8,6 +8,8 @@ pub mod generator;
 pub mod import;
 pub mod merge;
 pub mod model;
+pub mod passkey;
+pub mod shamir;
 pub mod totp;
 pub mod vault;
 

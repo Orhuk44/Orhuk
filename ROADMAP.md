@@ -62,13 +62,16 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 - ⬜ Extension Firefox signée « non listée » (installation permanente sans publication sur le store)
 
 ## 1.3 Passkeys et clés matérielles
-- ⬜ Passkeys (WebAuthn) : création et connexion depuis l'extension — gros chantier
+- ✅ (1.4) Passkeys (WebAuthn) : création et connexion depuis l'extension (Chrome, Edge, Firefox), clés synchronisées avec le coffre
+- ⬜ Passkeys sur Android (Credential Manager, Android 14+)
 - ⬜ Déverrouillage avec une clé de sécurité (YubiKey, FIDO2 hmac-secret) en plus ou à la place de la 2FA
 - ✅ Agent SSH : utiliser les clés SSH du coffre directement (Windows OpenSSH)
 
 ## 1.4 Partage et proches
-- ⬜ Coffre partagé avec une autre personne (chiffrement à clé publique X25519, via un dépôt GitHub commun)
-- ⬜ Accès d'urgence : une personne de confiance demande l'accès, accordé automatiquement après un délai si tu ne refuses pas (demande un dépôt commun ou un petit serveur)
+- ✅ (1.4) Coffre partagé : coffre dédié synchronisé sur un dépôt GitHub commun, fusion entrée par entrée, invitation à copier
+- ⬜ Coffre partagé sans mot de passe commun (chiffrement à clé publique X25519 par membre)
+- ✅ (1.4) Accès d'urgence par des proches : secret découpé en parts (Shamir, par ex. 2 sur 3), une page imprimable par personne
+- ⬜ Accès d'urgence avec délai (demande puis accès automatique si tu ne refuses pas) : demande un petit serveur
 
 ## 1.5 Confort
 - ✅ Mises à jour automatiques (dépôt public) ; Android et exe portable : avertissement + lien
