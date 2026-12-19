@@ -5,7 +5,7 @@
   import { KINDS, IDENTITY_FIELDS, emptyIdentity } from "./kinds.js";
 
   let { id, kind = "login", folders = [], defaultFolder = "", onSaved, onCancel } = $props();
-  let f = $state({ kind, title: "", username: "", password: "", urls: [""], notes: "", tags: [], folder: defaultFolder, totp: "", favorite: false, fields: [], identity: emptyIdentity(), ssh_public_key: "" });
+  let f = $state({ expires_days: 0, kind, title: "", username: "", password: "", urls: [""], notes: "", tags: [], folder: defaultFolder, totp: "", favorite: false, fields: [], identity: emptyIdentity(), ssh_public_key: "" });
   let tagText = $state("");
   let show = $state(false);
   let err = $state("");
@@ -13,7 +13,7 @@
   onMount(async () => {
     if (id) {
       const e = await call("get_entry", { id });
-      f = { ...e, urls: e.urls.length ? e.urls : [""], totp: e.totp ?? "", identity: { ...emptyIdentity(), ...(e.identity ?? {}) }, ssh_public_key: e.ssh_public_key ?? "" };
+      f = { ...e, expires_days: e.expires_days ?? 0, urls: e.urls.length ? e.urls : [""], totp: e.totp ?? "", identity: { ...emptyIdentity(), ...(e.identity ?? {}) }, ssh_public_key: e.ssh_public_key ?? "" };
       tagText = e.tags.join(", ");
     }
   });
@@ -47,6 +47,7 @@
       username: ["login", "card", "ssh"].includes(f.kind) ? f.username : "",
       password: ["login", "card", "ssh"].includes(f.kind) ? f.password : "",
       ssh_public_key: f.kind === "ssh" ? f.ssh_public_key : "",
+      expires_days: f.kind === "login" ? Number(f.expires_days) || 0 : 0,
       urls: ["login", "bookmark"].includes(f.kind) ? f.urls.map((u) => u.trim()).filter(Boolean) : [],
       folder: f.folder,
       identity: f.kind === "identity" ? f.identity : null,
@@ -146,6 +147,13 @@
 
   <label for="notes">Notes (chiffrées)</label>
   <textarea id="notes" bind:value={f.notes} rows="5"></textarea>
+
+  {#if f.kind === "login"}
+    <label for="exp">Rappel de changement du mot de passe</label>
+    <select id="exp" bind:value={f.expires_days}>
+      {#each [[0, "Aucun"], [30, "Tous les mois"], [90, "Tous les 3 mois"], [180, "Tous les 6 mois"], [365, "Tous les ans"]] as [v, l]}<option value={v}>{l}</option>{/each}
+    </select>
+  {/if}
 
   <label for="folder">Dossier (ex. Travail/Banque)</label>
   <input id="folder" list="folders" bind:value={f.folder} placeholder="Aucun" />

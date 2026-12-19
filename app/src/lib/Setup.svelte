@@ -1,6 +1,7 @@
 <script>
   import { onMount } from "svelte";
   import { call, scanQr, qrFromFile } from "../api.svelte.js";
+  import VaultSwitcher from "./VaultSwitcher.svelte";
   import Strength from "./Strength.svelte";
   let { onDone } = $props();
 
@@ -49,6 +50,7 @@
   <div class="card" style="width:min(440px,100%)">
     <h1>Coffre-fort</h1>
     <p class="muted">Tes mots de passe, chiffrés sur ton appareil.</p>
+    <VaultSwitcher compact onChanged={onDone} />
     <div class="row" style="margin:16px 0 4px">
       <button class:primary={mode === "create"} onclick={() => (mode = "create")}>Nouveau coffre</button>
       <button class:primary={mode === "restore"} onclick={() => (mode = "restore")}>Récupérer depuis GitHub</button>

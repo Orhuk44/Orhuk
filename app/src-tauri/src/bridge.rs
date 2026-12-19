@@ -169,21 +169,7 @@ fn save_login(s: &Inner, body: &Value) -> (u16, Value) {
     match existing {
         Some((id, _)) => {
             let e = v.data.get(id).unwrap();
-            let input = vault_core::EntryInput {
-                kind: e.kind.clone(),
-                title: e.title.clone(),
-                username: e.username.clone(),
-                password,
-                urls: e.urls.clone(),
-                notes: e.notes.clone(),
-                tags: e.tags.clone(),
-                folder: e.folder.clone(),
-                totp: e.totp.clone(),
-                favorite: e.favorite,
-                fields: e.fields.clone(),
-                identity: e.identity.clone(),
-                ssh_public_key: e.ssh_public_key.clone(),
-            };
+            let input = vault_core::EntryInput { password, ..e.to_input() };
             let _ = v.data.update(id, input);
         }
         None => {

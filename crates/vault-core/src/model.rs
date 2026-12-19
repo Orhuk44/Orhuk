@@ -84,6 +84,15 @@ pub struct Entry {
     /// Date de mise à la corbeille (None = entrée active).
     #[serde(default)]
     pub trashed: Option<i64>,
+    /// Pièces jointes chiffrées avec le coffre.
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+    /// Anciennes versions de l'entrée (10 au plus).
+    #[serde(default)]
+    pub versions: Vec<EntryVersion>,
+    /// Rappel de changement du mot de passe, en jours (0 = aucun).
+    #[serde(default)]
+    pub expires_days: u32,
     #[serde(default)]
     pub history: Vec<PasswordHistoryItem>,
     pub created: i64,
@@ -106,8 +115,27 @@ impl Drop for Entry {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Attachment {
+    pub id: Uuid,
+    pub name: String,
+    pub mime: String,
+    pub size: usize,
+    /// Contenu en base64.
+    pub data: String,
+    pub added: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EntryVersion {
+    pub saved: i64,
+    pub data: EntryInput,
+}
+
+pub const MAX_ATTACHMENT: usize = 5 * 1024 * 1024;
+
 /// Données saisies dans l'interface pour créer/modifier une entrée.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EntryInput {
     #[serde(default)]
     pub kind: EntryKind,
@@ -134,6 +162,8 @@ pub struct EntryInput {
     pub identity: Option<Identity>,
     #[serde(default)]
     pub ssh_public_key: String,
+    #[serde(default)]
+    pub expires_days: u32,
 }
 
 fn clean_folder(f: &str) -> String {
@@ -169,7 +199,10 @@ impl Entry {
             fields: input.fields,
             identity: input.identity,
             ssh_public_key: input.ssh_public_key.trim().to_string(),
+            expires_days: input.expires_days,
             trashed: None,
+            attachments: Vec::new(),
+            versions: Vec::new(),
             history: Vec::new(),
             created: now,
             modified: now,
@@ -177,8 +210,33 @@ impl Entry {
         }
     }
 
+    /// Contenu modifiable de l'entrée, sous forme de saisie.
+    pub fn to_input(&self) -> EntryInput {
+        EntryInput {
+            kind: self.kind.clone(),
+            title: self.title.clone(),
+            username: self.username.clone(),
+            password: self.password.clone(),
+            urls: self.urls.clone(),
+            notes: self.notes.clone(),
+            tags: self.tags.clone(),
+            folder: self.folder.clone(),
+            totp: self.totp.clone(),
+            favorite: self.favorite,
+            fields: self.fields.clone(),
+            identity: self.identity.clone(),
+            ssh_public_key: self.ssh_public_key.clone(),
+            expires_days: self.expires_days,
+        }
+    }
+
     pub fn apply(&mut self, input: EntryInput) {
         let now = now_ms();
+        let before = self.to_input();
+        if before != input {
+            self.versions.insert(0, EntryVersion { saved: self.modified, data: before });
+            self.versions.truncate(10);
+        }
         if input.password != self.password {
             if !self.password.is_empty() {
                 self.history.insert(
@@ -199,6 +257,7 @@ impl Entry {
         self.folder = clean_folder(&input.folder);
         self.identity = input.identity;
         self.ssh_public_key = input.ssh_public_key.trim().to_string();
+        self.expires_days = input.expires_days;
         self.totp = input.totp.filter(|t| !t.trim().is_empty());
         self.favorite = input.favorite;
         self.fields = input.fields;
@@ -371,6 +430,86 @@ impl VaultData {
             .collect()
     }
 
+    pub fn add_attachment(&mut self, id: Uuid, name: &str, mime: &str, data_b64: String) -> crate::Result<Uuid> {
+        let size = data_b64.len() / 4 * 3;
+        if size > MAX_ATTACHMENT {
+            return Err(crate::Error::Invalid("pièce jointe trop grosse (5 Mo maximum)".into()));
+        }
+        let total: usize = self.entries.iter().flat_map(|e| e.attachments.iter()).map(|a| a.size).sum();
+        if total + size > 4 * MAX_ATTACHMENT {
+            return Err(crate::Error::Invalid("pièces jointes limitées à 20 Mo pour tout le coffre".into()));
+        }
+        let e = self.entries.iter_mut().find(|e| e.id == id).ok_or(crate::Error::NotFound)?;
+        let att = Attachment {
+            id: Uuid::new_v4(),
+            name: name.chars().filter(|c| !"/\\:*?\"<>|".contains(*c)).collect(),
+            mime: mime.into(),
+            size,
+            data: data_b64,
+            added: now_ms(),
+        };
+        let aid = att.id;
+        e.attachments.push(att);
+        e.modified = now_ms();
+        Ok(aid)
+    }
+
+    pub fn remove_attachment(&mut self, id: Uuid, att: Uuid) -> crate::Result<()> {
+        let e = self.entries.iter_mut().find(|e| e.id == id).ok_or(crate::Error::NotFound)?;
+        e.attachments.retain(|a| a.id != att);
+        e.modified = now_ms();
+        Ok(())
+    }
+
+    /// Restaure une ancienne version (la version actuelle passe dans l'historique).
+    pub fn restore_version(&mut self, id: Uuid, index: usize) -> crate::Result<()> {
+        let e = self.entries.iter_mut().find(|e| e.id == id).ok_or(crate::Error::NotFound)?;
+        let v = e.versions.get(index).cloned().ok_or(crate::Error::NotFound)?;
+        e.apply(v.data);
+        Ok(())
+    }
+
+    /// Groupes de connexions en double (même site et même identifiant).
+    pub fn duplicates(&self) -> Vec<Vec<Uuid>> {
+        let mut groups: std::collections::BTreeMap<(String, String), Vec<Uuid>> = Default::default();
+        for e in self.active().filter(|e| e.kind == EntryKind::Login) {
+            let host = e.domains().into_iter().next().unwrap_or_else(|| e.title.to_lowercase());
+            groups.entry((host, e.username.to_lowercase())).or_default().push(e.id);
+        }
+        groups.into_values().filter(|g| g.len() > 1).collect()
+    }
+
+    /// Fusionne des doublons : garde le plus récent, y ajoute les adresses,
+    /// tags et notes des autres, puis met les autres à la corbeille.
+    pub fn merge_duplicates(&mut self, ids: &[Uuid]) -> crate::Result<Uuid> {
+        let mut list: Vec<Entry> = ids.iter().filter_map(|id| self.get(*id).cloned()).collect();
+        if list.len() < 2 {
+            return Err(crate::Error::Invalid("il faut au moins deux entrées".into()));
+        }
+        list.sort_by_key(|e| std::cmp::Reverse(e.modified));
+        let keep = list[0].id;
+        let mut input = list[0].to_input();
+        for other in &list[1..] {
+            for u in &other.urls {
+                if !input.urls.contains(u) {
+                    input.urls.push(u.clone());
+                }
+            }
+            input.tags.extend(other.tags.iter().cloned());
+            if !other.notes.is_empty() && !input.notes.contains(&other.notes) {
+                input.notes = format!("{}\n{}", input.notes, other.notes).trim().to_string();
+            }
+            if input.totp.is_none() {
+                input.totp = other.totp.clone();
+            }
+        }
+        self.update(keep, input)?;
+        for other in &list[1..] {
+            self.trash(other.id)?;
+        }
+        Ok(keep)
+    }
+
     pub fn all_tags(&self) -> Vec<String> {
         clean_tags(self.active().flat_map(|e| e.tags.clone()).collect())
     }
@@ -421,6 +560,20 @@ mod tests {
         assert_eq!(v.for_domain_strict("login.mail.example.com").len(), 1);
         assert_eq!(v.for_domain_strict("example.com").len(), 0);
         assert_eq!(v.for_domain_strict("mail.example.com.evil.net").len(), 0);
+        assert_eq!(v.get(id).unwrap().versions.len(), 1);
+        v.restore_version(id, 0).unwrap();
+        assert_eq!(v.get(id).unwrap().password, "a");
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let dup = v.add(login("Mail 2", "z", "mail.example.com")).id;
+        assert_eq!(v.duplicates().len(), 1);
+        let kept = v.merge_duplicates(&[id, dup]).unwrap();
+        assert_eq!(kept, dup);
+        assert!(v.get(id).unwrap().trashed.is_some());
+        v.restore(id).unwrap();
+        v.delete(dup).unwrap();
+        let aid = v.add_attachment(id, "scan/../x.pdf", "application/pdf", "AAAA".into()).unwrap();
+        assert_eq!(v.get(id).unwrap().attachments[0].name, "scan..x.pdf");
+        v.remove_attachment(id, aid).unwrap();
         v.trash(id).unwrap();
         assert_eq!(v.for_domain("mail.example.com").len(), 0);
         v.restore(id).unwrap();
@@ -428,6 +581,6 @@ mod tests {
         v.trash(id).unwrap();
         assert_eq!(v.purge_trash(0), 1);
         assert_eq!(v.entries.len(), 1);
-        assert_eq!(v.tombstones.len(), 1);
+        assert_eq!(v.tombstones.len(), 2);
     }
 }

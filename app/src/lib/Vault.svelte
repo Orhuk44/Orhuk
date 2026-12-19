@@ -9,6 +9,7 @@
   import Audit from "./Audit.svelte";
   import Settings from "./Settings.svelte";
   import { KINDS, avatarColor, initial } from "./kinds.js";
+  import VaultSwitcher from "./VaultSwitcher.svelte";
 
   let { onLock } = $props();
 
@@ -162,6 +163,7 @@
 <div class="layout" class:menu-open={menuOpen} class:panel-open={selected || editing}>
   <nav class="side">
     <div class="brand"><span class="logo">🛡️</span> Coffre-fort</div>
+    <div style="padding:0 2px 10px"><VaultSwitcher onChanged={onLock} /></div>
 
     <button class="nav" class:on={view === "entries" && filter.kind === "all" && !filter.folder && !filter.tag} onclick={() => pick("all")}>
       <span>🗂️ Tout le coffre</span><em>{list.counts.all ?? 0}</em>

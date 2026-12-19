@@ -1,6 +1,7 @@
 <script>
   import { call } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
+  import VaultSwitcher from "./VaultSwitcher.svelte";
   let { status, onDone } = $props();
   let mode = $state(status.pin_enabled ? "pin" : "password");
   let pw = $state(""), code = $state(""), pin = $state(""), err = $state(""), busy = $state(false);
@@ -23,6 +24,7 @@
   <div class="card" style="width:min(400px,100%)">
     <div style="text-align:center;font-size:40px">🔒</div>
     <h1 style="text-align:center">Coffre verrouillé</h1>
+    <div style="margin:10px 0 4px"><VaultSwitcher compact onChanged={onDone} /></div>
 
     {#if mode === "pin"}
       <form onsubmit={submitPin}>

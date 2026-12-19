@@ -6,6 +6,10 @@
   let r = $state(null);
   let tab = $state("all");
   let breaches = $state(null), checking = $state(false), breachErr = $state("");
+  async function merge(group) {
+    await call("merge_duplicates", { ids: group.map((d) => d.id) });
+    r = await call("run_audit");
+  }
   async function checkBreaches() {
     checking = true; breachErr = "";
     try { breaches = await call("check_breaches"); } catch (e) { breachErr = e; } finally { checking = false; }
@@ -16,7 +20,7 @@
   const verdict = (s) => (s >= 90 ? "Excellent" : s >= 75 ? "Bon" : s >= 50 ? "Moyen" : "À améliorer");
   const R = 54, C = 2 * Math.PI * R;
   const shown = $derived(
-    !r ? [] : tab === "all" ? r.issues : r.issues.filter((i) => i.kinds.includes(tab)),
+    !r ? [] : tab === "all" ? r.issues : r.issues.filter((i) => i.kinds.includes(tab) || (tab === "ancien" && i.kinds.includes("expiré"))),
   );
 </script>
 
@@ -37,7 +41,7 @@
   </div>
 
   <div class="grid">
-    {#each [["all", "Tous les problèmes", r.issues.length], ["réutilisé", "Réutilisés", r.reused], ["faible", "Faibles", r.weak], ["ancien", "Plus d'un an", r.old]] as [k, l, n]}
+    {#each [["all", "Tous les problèmes", r.issues.length], ["réutilisé", "Réutilisés", r.reused], ["faible", "Faibles", r.weak], ["ancien", "Anciens ou expirés", r.old]] as [k, l, n]}
       <button class="card stat" class:on={tab === k} onclick={() => (tab = k)}>
         <div class="n" style="color:{n ? (k === 'ancien' ? 'var(--warn)' : 'var(--danger)') : 'var(--ok)'}">{n}</div>
         <div class="muted">{l}</div>
@@ -45,6 +49,18 @@
     {/each}
     <div class="card stat"><div class="n">{r.no_2fa}</div><div class="muted">Sans code 2FA enregistré</div></div>
   </div>
+
+  {#if r.duplicates.length}
+    <h3>Doublons ({r.duplicates.length})</h3>
+    {#each r.duplicates as g}
+      <div class="card dup">
+        <div class="grow">
+          {#each g as d}<div><button class="ghost lnk" onclick={() => onOpen(d.id)}>{d.title}</button> <span class="muted">{d.username}</span></div>{/each}
+        </div>
+        <button onclick={() => merge(g)} title="Garde la plus récente, y ajoute les adresses, tags et notes des autres, et met les autres à la corbeille">Fusionner</button>
+      </div>
+    {/each}
+  {/if}
 
   <h3>Fuites de données</h3>
   <div class="card breach">
@@ -88,6 +104,8 @@
   .stat { text-align: center; padding: 14px; cursor: pointer; }
   .stat.on { border-color: var(--accent); }
   .n { font-size: 28px; font-weight: 700; }
+  .dup { display: flex; gap: 10px; align-items: center; max-width: 820px; box-sizing: border-box; margin-bottom: 8px; padding: 10px 14px; }
+  .lnk { padding: 2px 0; color: var(--accent); }
   .breach { max-width: 820px; box-sizing: border-box; }
   .breach p { line-height: 1.5; margin-top: 0; }
   .issue { width: 100%; max-width: 820px; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 6px; background: var(--bg2); }

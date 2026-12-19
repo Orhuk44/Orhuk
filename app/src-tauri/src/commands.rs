@@ -20,6 +20,8 @@ fn e<E: std::fmt::Display>(err: E) -> String {
 
 #[derive(Serialize)]
 pub struct Status {
+    pub vault_name: String,
+    pub vault_count: usize,
     pub exists: bool,
     pub unlocked: bool,
     pub totp_required: bool,
@@ -32,7 +34,11 @@ pub struct Status {
 pub fn status(state: State<AppState>) -> R<Status> {
     let s = &state.0;
     let file = s.read_file()?;
+    let idx = s.index();
+    let cur = s.current.lock().unwrap().clone();
     Ok(Status {
+        vault_name: idx.vaults.iter().find(|v| v.id == cur).map(|v| v.name.clone()).unwrap_or_else(|| "Personnel".into()),
+        vault_count: idx.vaults.len(),
         exists: file.is_some(),
         unlocked: s.vault.lock().unwrap().is_some(),
         totp_required: file.as_ref().map(|f| f.header.totp).unwrap_or(false),
@@ -232,9 +238,47 @@ pub fn open_entry_url(app: AppHandle, state: State<AppState>, id: Uuid) -> R<()>
     app.opener().open_url(url, None::<&str>).map_err(e)
 }
 
+/// L'entrée complète, sans le contenu des pièces jointes (chargé à la demande).
 #[tauri::command]
 pub fn get_entry(state: State<AppState>, id: Uuid) -> R<Entry> {
-    state.0.with_vault(|v| v.data.get(id).cloned().ok_or_else(|| "Entrée introuvable".into()))
+    state.0.with_vault(|v| {
+        let mut x = v.data.get(id).cloned().ok_or_else(|| "Entrée introuvable".to_string())?;
+        for a in x.attachments.iter_mut() {
+            a.data.clear();
+        }
+        Ok(x)
+    })
+}
+
+#[tauri::command]
+pub fn attachment_add(state: State<AppState>, id: Uuid, name: String, mime: String, data_base64: String) -> R<Uuid> {
+    state.0.mutate(|v| v.data.add_attachment(id, &name, &mime, data_base64).map_err(e))
+}
+
+#[tauri::command]
+pub fn attachment_get(state: State<AppState>, id: Uuid, att: Uuid) -> R<String> {
+    state.0.with_vault(|v| {
+        v.data
+            .get(id)
+            .and_then(|x| x.attachments.iter().find(|a| a.id == att))
+            .map(|a| a.data.clone())
+            .ok_or_else(|| "Pièce jointe introuvable".into())
+    })
+}
+
+#[tauri::command]
+pub fn attachment_remove(state: State<AppState>, id: Uuid, att: Uuid) -> R<()> {
+    state.0.mutate(|v| v.data.remove_attachment(id, att).map_err(e))
+}
+
+#[tauri::command]
+pub fn restore_version(state: State<AppState>, id: Uuid, index: usize) -> R<()> {
+    state.0.mutate(|v| v.data.restore_version(id, index).map_err(e))
+}
+
+#[tauri::command]
+pub fn merge_duplicates(state: State<AppState>, ids: Vec<Uuid>) -> R<Uuid> {
+    state.0.mutate(|v| v.data.merge_duplicates(&ids).map_err(e))
 }
 
 #[tauri::command]
@@ -653,4 +697,89 @@ pub fn qr_svg(text: &str) -> R<String> {
         .dark_color(qrcode::render::svg::Color("#000000"))
         .light_color(qrcode::render::svg::Color("#ffffff"))
         .build())
+}
+
+// --- Coffres multiples ---------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct VaultInfo {
+    pub id: String,
+    pub name: String,
+    pub exists: bool,
+}
+
+#[derive(Serialize)]
+pub struct VaultList {
+    pub current: String,
+    pub vaults: Vec<VaultInfo>,
+}
+
+#[tauri::command]
+pub fn vault_list(state: State<AppState>) -> VaultList {
+    let s = &state.0;
+    let idx = s.index();
+    let current = s.current.lock().unwrap().clone();
+    let vaults = idx
+        .vaults
+        .iter()
+        .map(|v| {
+            let path = if v.id == "principal" { s.dir.join("coffre.cfv") } else { s.dir.join("coffres").join(format!("{}.cfv", v.id)) };
+            VaultInfo { id: v.id.clone(), name: v.name.clone(), exists: path.exists() }
+        })
+        .collect();
+    VaultList { current, vaults }
+}
+
+#[tauri::command]
+pub fn vault_select(state: State<AppState>, id: String) -> R<()> {
+    state.0.select(&id)
+}
+
+/// Ajoute un coffre vide et le sélectionne (l'écran de création s'affiche ensuite).
+#[tauri::command]
+pub fn vault_add(state: State<AppState>, name: String) -> R<String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("Donne un nom au coffre".into());
+    }
+    let mut idx = state.0.index();
+    let id = Uuid::new_v4().simple().to_string()[..12].to_string();
+    idx.vaults.push(crate::state::VaultRef { id: id.clone(), name });
+    state.0.save_index(&idx)?;
+    state.0.select(&id)?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn vault_rename(state: State<AppState>, id: String, name: String) -> R<()> {
+    let mut idx = state.0.index();
+    let v = idx.vaults.iter_mut().find(|v| v.id == id).ok_or("Coffre inconnu")?;
+    v.name = name.trim().to_string();
+    state.0.save_index(&idx)
+}
+
+/// Retire un coffre de la liste ; son fichier est déplacé dans « coffres/retires ».
+#[tauri::command]
+pub fn vault_remove(state: State<AppState>, id: String) -> R<()> {
+    if id == "principal" {
+        return Err("Le coffre principal ne peut pas être retiré".into());
+    }
+    let s = &state.0;
+    let mut idx = s.index();
+    idx.vaults.retain(|v| v.id != id);
+    let file = s.dir.join("coffres").join(format!("{id}.cfv"));
+    if file.exists() {
+        let dest = s.dir.join("coffres").join("retires");
+        std::fs::create_dir_all(&dest).map_err(e)?;
+        std::fs::rename(&file, dest.join(format!("{id}-{}.cfv", now_ms()))).map_err(e)?;
+    }
+    let _ = std::fs::remove_file(s.dir.join("coffres").join(format!("{id}.pin.json")));
+    if *s.current.lock().unwrap() == id {
+        idx.current = "principal".into();
+        s.save_index(&idx)?;
+        s.select("principal")?;
+    } else {
+        s.save_index(&idx)?;
+    }
+    Ok(())
 }

@@ -85,25 +85,37 @@ fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
         .iter()
         .map(|h| h.trim().to_lowercase())
         .collect();
-    let find = |names: &[&str]| headers.iter().position(|h| names.contains(&h.as_str()));
+    // Le premier nom de la liste est prioritaire (ex. « username » avant « email »).
+    let find = |names: &[&str]| names.iter().find_map(|n| headers.iter().position(|h| h == n));
     let c = Cols {
         title: find(&["name", "title", "account", "titre", "nom"]),
-        username: find(&["username", "login_username", "login name", "user", "user name", "email", "identifiant", "login"]),
-        password: find(&["password", "login_password", "mot de passe", "pass"]),
-        url: find(&["url", "login_uri", "web site", "website", "uri", "site"]),
+        username: find(&["username", "login_username", "login name", "user", "user name", "login", "identifiant", "email", "username2"]),
+        password: find(&["password", "login_password", "mot de passe", "pass", "pwd"]),
+        url: find(&["url", "login_uri", "web site", "website", "uri", "site", "matchurl"]),
         notes: find(&["note", "notes", "comments", "comment", "extra"]),
-        totp: find(&["totp", "login_totp", "otpauth", "otp"]),
+        totp: find(&["totp", "login_totp", "otpauth", "one-time password", "otpurl", "otpsecret", "otp"]),
         tags: find(&["tags", "labels"]),
-        folder: find(&["folder", "group", "grouping", "dossier", "groupe"]),
-        favorite: find(&["favorite", "fav"]),
+        folder: find(&["folder", "group", "grouping", "dossier", "groupe", "category", "vault"]),
+        favorite: find(&["favorite", "fav", "favorite status"]),
         kind: find(&["type"]),
         fields: find(&["fields"]),
     };
     if c.password.is_none() && c.notes.is_none() {
         return Err(Error::Import("colonnes non reconnues (il faut au moins « password » ou « notes »)".into()));
     }
-    let format = if headers.iter().any(|h| h == "login_uri") {
+    let has = |n: &str| headers.iter().any(|h| h == n);
+    let format = if has("login_uri") {
         "Bitwarden (CSV)"
+    } else if has("rffieldsv2") || (has("pwd") && has("matchurl")) {
+        "RoboForm (CSV)"
+    } else if has("otpsecret") || has("username2") {
+        "Dashlane (CSV)"
+    } else if has("grouping") && has("extra") {
+        "LastPass (CSV)"
+    } else if has("vault") && has("createtime") {
+        "Proton Pass (CSV)"
+    } else if has("one-time password") || has("archived status") || has("otpauth") {
+        "1Password (CSV)"
     } else if headers.iter().any(|h| h == "login name") || (headers.iter().any(|h| h == "group") && headers.iter().any(|h| h == "title")) {
         "KeePass (CSV)"
     } else if headers.iter().any(|h| h == "httprealm") {
@@ -153,10 +165,11 @@ fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
             tags,
             folder,
             totp,
-            favorite: matches!(get(c.favorite).as_str(), "1" | "true" | "True"),
+            favorite: matches!(get(c.favorite).to_lowercase().as_str(), "1" | "true" | "yes" | "oui"),
             fields,
             identity: None,
             ssh_public_key: String::new(),
+            expires_days: 0,
         });
     }
     Ok((out, format.into()))
@@ -259,6 +272,7 @@ fn parse_bitwarden_json(content: &str) -> Result<Vec<EntryInput>> {
             folder,
             identity,
             ssh_public_key: String::new(),
+            expires_days: 0,
             totp: Some(s(&login, "totp")).filter(|t| !t.is_empty()),
             favorite: it.get("favorite").and_then(|f| f.as_bool()).unwrap_or(false),
             fields,
@@ -443,6 +457,24 @@ mod tests {
         assert_eq!(items[0].title, "Forum");
         assert_eq!(items[0].password, "a&b");
         assert_eq!(items[0].folder, "Web");
+    }
+
+    #[test]
+    fn other_managers() {
+        let lp = "url,username,password,totp,extra,name,grouping,fav\nhttps://a.com,u,p,,note,A,Perso,1\n";
+        let (i, f) = parse(lp).unwrap();
+        assert_eq!((f.as_str(), i[0].folder.as_str(), i[0].notes.as_str(), i[0].favorite), ("LastPass (CSV)", "Perso", "note", true));
+        let rf = "Name,Url,MatchUrl,Login,Pwd,Note,Folder,RfFieldsV2\nB,https://b.com,,bob,secret,,/Travail,\n";
+        let (i, f) = parse(rf).unwrap();
+        assert_eq!((f.as_str(), i[0].username.as_str(), i[0].password.as_str(), i[0].folder.as_str()), ("RoboForm (CSV)", "bob", "secret", "Travail"));
+        let op = "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nC,c.com,cc,pw,,false,false,x,\n";
+        assert_eq!(parse(op).unwrap().1, "1Password (CSV)");
+        let dl = "username,username2,username3,title,password,note,url,category,otpSecret\nd,,,D,pw,,d.com,Jeux,\n";
+        let (i, f) = parse(dl).unwrap();
+        assert_eq!((f.as_str(), i[0].folder.as_str()), ("Dashlane (CSV)", "Jeux"));
+        let pp = "type,name,url,email,username,password,note,totp,createTime,modifyTime,vault\nlogin,E,e.com,mail@e.com,eu,pw,,,1,2,Perso\n";
+        let (i, f) = parse(pp).unwrap();
+        assert_eq!((f.as_str(), i[0].username.as_str()), ("Proton Pass (CSV)", "eu"));
     }
 
     #[test]

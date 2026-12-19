@@ -17,22 +17,21 @@ Légende : ✅ fait · 🚧 en cours · ⬜ à faire · 🔑 demande un service 
 - ✅ Mode portable : coffre rangé à côté de l'exe s'il y a un fichier `portable.txt`
 - ✅ Icône dans la zone de notification (ouvrir, verrouiller, quitter) et lancement au démarrage de Windows (option)
 
-## 0.5 Android et appareils
-- ⬜ Service de remplissage automatique Android (applis et Chrome)
-- ⬜ Déverrouillage par empreinte (Android) et Windows Hello (PC)
-- ⬜ Transfert initial PC → téléphone par QR code
-- ⬜ Scanner un QR code 2FA (caméra sur Android, écran sur PC)
+## 0.5 Appareils et récupération ✅
+- ✅ Transfert initial PC → téléphone par QR code
+- ✅ Scanner un QR code 2FA (caméra sur Android, image ou capture sur PC)
+- ✅ Clé de récupération imprimable (kit d'urgence) et format de coffre v2
+- ✅ Déverrouillage rapide par code PIN sur l'appareil (3 essais)
 
-## 0.6 Synchro et organisation
-- ⬜ Coffres multiples (perso, travail…), chacun synchronisable à part
-- ⬜ Historique des versions d'une entrée (au-delà du mot de passe)
-- ⬜ Détection des doublons et fusion
-- ⬜ Imports supplémentaires : 1Password, LastPass, Dashlane, RoboForm, Proton Pass
-- ⬜ Pièces jointes chiffrées
+## 0.6 Synchro et organisation ✅
+- ✅ Coffres multiples (perso, travail…), chacun synchronisable à part
+- ✅ Historique des versions d'une entrée (10 dernières, restaurables)
+- ✅ Détection des doublons et fusion
+- ✅ Imports supplémentaires : 1Password, LastPass, Dashlane, RoboForm, Proton Pass, Firefox
+- ✅ Pièces jointes chiffrées (5 Mo par fichier, 20 Mo par entrée)
+- ✅ Rappels de changement de mot de passe par entrée (expiration)
 
 ## 0.7 Sécurité avancée
-- ⬜ 2FA intégrée au chiffrement + clé de récupération imprimable (kit d'urgence PDF)
-- ⬜ Rappels de changement de mot de passe par entrée (expiration)
 - ⬜ Partage ponctuel sécurisé d'une entrée (lien chiffré à usage unique)
 - ⬜ Accès d'urgence (une personne de confiance peut demander l'accès après un délai)
 - ⬜ 🔑 Surveillance des fuites pour les adresses e-mail (clé API Have I Been Pwned payante)

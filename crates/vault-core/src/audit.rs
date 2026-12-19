@@ -88,6 +88,15 @@ pub struct AuditReport {
     pub no_2fa: usize,
     pub score: u8,
     pub issues: Vec<AuditIssue>,
+    pub duplicates: Vec<Vec<DuplicateItem>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DuplicateItem {
+    pub id: Uuid,
+    pub title: String,
+    pub username: String,
+    pub modified: i64,
 }
 
 const YEAR_MS: i64 = 365 * 24 * 3600 * 1000;
@@ -112,9 +121,10 @@ pub fn audit(v: &VaultData, now_ms: i64) -> AuditReport {
             kinds.push("réutilisé".to_string());
         }
         let changed = if e.password_changed > 0 { e.password_changed } else { e.modified };
-        if now_ms - changed > YEAR_MS {
+        let limit = if e.expires_days > 0 { e.expires_days as i64 * 24 * 3600 * 1000 } else { YEAR_MS };
+        if now_ms - changed > limit {
             old += 1;
-            kinds.push("ancien".to_string());
+            kinds.push(if e.expires_days > 0 { "expiré".to_string() } else { "ancien".to_string() });
         }
         if e.totp.is_none() {
             no_2fa += 1;
@@ -131,7 +141,17 @@ pub fn audit(v: &VaultData, now_ms: i64) -> AuditReport {
         let bad = (weak * 2 + reused * 2 + old) as f64 / (total as f64 * 5.0);
         (100.0 * (1.0 - bad.min(1.0))).round() as u8
     };
-    AuditReport { total, weak, reused, old, no_2fa, score, issues }
+    let duplicates = v
+        .duplicates()
+        .into_iter()
+        .map(|g| {
+            g.into_iter()
+                .filter_map(|id| v.get(id))
+                .map(|e| DuplicateItem { id: e.id, title: e.title.clone(), username: e.username.clone(), modified: e.modified })
+                .collect()
+        })
+        .collect();
+    AuditReport { total, weak, reused, old, no_2fa, score, issues, duplicates }
 }
 
 #[cfg(test)]
