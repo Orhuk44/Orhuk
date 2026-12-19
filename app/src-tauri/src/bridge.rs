@@ -93,8 +93,8 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
             length,
             lowercase: true,
             uppercase: true,
-            digits: true,
-            symbols: true,
+            digits: body["digits"].as_bool().unwrap_or(true),
+            symbols: body["symbols"].as_bool().unwrap_or(true),
             avoid_ambiguous: true,
         };
         return match vault_core::generator::generate(&opts) {
@@ -119,6 +119,37 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
                 .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "has_totp": e.totp.is_some()}))
                 .collect();
             (200, json!({"locked": false, "host": host, "logins": list}))
+        }
+        // Recherche dans tout le coffre (fenêtre de l'extension uniquement).
+        "/search" => {
+            let q = body["query"].as_str().unwrap_or("").trim().to_string();
+            let list: Vec<Value> = v
+                .data
+                .active()
+                .filter(|e| e.kind == vault_core::model::EntryKind::Login && !q.is_empty() && e.matches(&q))
+                .take(30)
+                .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "url": e.urls.first(), "has_totp": e.totp.is_some()}))
+                .collect();
+            (200, json!({"locked": false, "logins": list}))
+        }
+        // Copie depuis la fenêtre de l'extension : jamais relayé aux pages par background.js.
+        "/secret" => {
+            let id = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
+            match id.and_then(|id| v.data.get(id)).filter(|e| e.trashed.is_none()) {
+                Some(e) => {
+                    let value = match body["field"].as_str().unwrap_or("") {
+                        "username" => Some(e.username.clone()),
+                        "password" => Some(e.password.clone()),
+                        "totp" => e.totp.as_deref().and_then(|t| totp::code_at(t, now_ms() / 1000).ok()).map(|c| c.code),
+                        _ => None,
+                    };
+                    match value {
+                        Some(v) => (200, json!({"value": v})),
+                        None => (400, json!({"error": "champ indisponible"})),
+                    }
+                }
+                None => (404, json!({"error": "entrée introuvable"})),
+            }
         }
         "/fill" => {
             let id = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
@@ -211,11 +242,14 @@ fn save_login(s: &Inner, body: &Value) -> (u16, Value) {
     let Some(v) = g.as_mut() else {
         return (200, json!({"locked": true}));
     };
-    let existing = v
-        .data
-        .for_domain_strict(&host)
-        .into_iter()
-        .find(|e| e.username.eq_ignore_ascii_case(&username))
+    // Entrée visée : celle remplie juste avant (changement de mot de passe),
+    // sinon même identifiant, sinon l'unique compte du site si aucun identifiant n'est saisi.
+    let wanted = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
+    let candidates = v.data.for_domain_strict(&host);
+    let existing = wanted
+        .and_then(|id| candidates.iter().find(|e| e.id == id))
+        .or_else(|| candidates.iter().find(|e| e.username.eq_ignore_ascii_case(&username)))
+        .or_else(|| if username.is_empty() && candidates.len() == 1 { candidates.first() } else { None })
         .map(|e| (e.id, e.password == password));
     // `check` : l'extension demande seulement s'il faut proposer l'enregistrement.
     let status = match existing {
@@ -371,6 +405,31 @@ mod tests {
 
     fn cd(kind: &str, origin: &str) -> String {
         B64U.encode(format!(r#"{{"type":"{kind}","challenge":"Y2hhbGxlbmdl","origin":"{origin}","crossOrigin":false}}"#))
+    }
+
+    #[test]
+    fn save_targets_remembered_account() {
+        let dir = std::env::temp_dir().join(format!("cf-bridge-save-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = crate::state::AppState::new(dir.clone());
+        let s = &state.0;
+        let mut v = vault_core::UnlockedVault::create_with("motdepasse-test-long", vault_core::KdfParams::new_default()).unwrap();
+        let a = v.data.add(vault_core::EntryInput { title: "A".into(), username: "a@ex.com".into(), password: "old-a".into(), urls: vec!["https://ex.com".into()], ..Default::default() }).id;
+        v.data.add(vault_core::EntryInput { title: "B".into(), username: "b@ex.com".into(), password: "old-b".into(), urls: vec!["https://ex.com".into()], ..Default::default() });
+        s.write_file(&v.seal().unwrap()).unwrap();
+        *s.vault.lock().unwrap() = Some(v);
+        // Page de changement sans identifiant : sans compte retenu, c'est un nouveau compte…
+        let r = save_login(s, &json!({"url": "https://ex.com/settings", "username": "", "password": "new", "check": true}));
+        assert_eq!(r.1["status"], "new");
+        // …avec le compte rempli juste avant, c'est une mise à jour de ce compte.
+        let r = save_login(s, &json!({"url": "https://ex.com/settings", "username": "", "password": "new", "id": a.to_string()}));
+        assert_eq!(r.1["status"], "updated");
+        let g = s.vault.lock().unwrap();
+        let v = g.as_ref().unwrap();
+        assert_eq!(v.data.get(a).unwrap().password, "new");
+        assert_eq!(v.data.active().count(), 2);
+        drop(g);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

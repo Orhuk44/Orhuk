@@ -24,3 +24,32 @@ offer.addEventListener("change", () => chrome.storage.local.set({ offerSave: off
 const pks = document.getElementById("passkeys");
 chrome.storage.local.get("passkeys").then(({ passkeys = true }) => (pks.checked = passkeys));
 pks.addEventListener("change", () => chrome.storage.local.set({ passkeys: pks.checked }));
+
+const neverBox = document.getElementById("never");
+async function showNever() {
+  const { neverSites = [] } = await chrome.storage.local.get("neverSites");
+  neverBox.replaceChildren();
+  if (!neverSites.length) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "Aucun pour l'instant.";
+    neverBox.append(p);
+  }
+  for (const h of neverSites) {
+    const row = document.createElement("div");
+    row.className = "item";
+    const t = document.createElement("span");
+    t.className = "grow";
+    t.textContent = h;
+    const b = document.createElement("button");
+    b.textContent = "Retirer";
+    b.addEventListener("click", async () => {
+      const { neverSites: cur = [] } = await chrome.storage.local.get("neverSites");
+      await chrome.storage.local.set({ neverSites: cur.filter((x) => x !== h) });
+      showNever();
+    });
+    row.append(t, b);
+    neverBox.append(row);
+  }
+}
+showNever();

@@ -3,19 +3,24 @@
   import { call, scanQr, qrFromFile } from "../api.svelte.js";
   import VaultSwitcher from "./VaultSwitcher.svelte";
   import Strength from "./Strength.svelte";
+  import ErrorBox from "./ErrorBox.svelte";
   let { onDone } = $props();
 
   let mode = $state("create");
+  let caps = $state(false);
+  const capsCheck = (e) => { if (e.getModifierState) caps = e.getModifierState("CapsLock"); };
   let pw = $state(""), pw2 = $state(""), err = $state(""), busy = $state(false);
   let repo = $state(""), path = $state("coffre.cfv"), token = $state(""), totp = $state("");
 
   async function create(e) {
     e.preventDefault();
     err = "";
+    if (pw.length < 10) return (err = "Le mot de passe maître doit faire au moins 10 caractères");
     if (pw !== pw2) return (err = "Les deux mots de passe ne correspondent pas");
     busy = true;
     try {
       await call("create_vault", { password: pw });
+      localStorage.setItem("bienvenue", "a-faire");
       onDone();
     } catch (x) { err = x; } finally { busy = false; }
   }
@@ -63,8 +68,9 @@
 
 <div class="center">
   <div class="card" style="width:min(440px,100%)">
-    <h1>Coffre-fort</h1>
-    <p class="muted">Tes mots de passe, chiffrés sur ton appareil.</p>
+    <div class="hero" aria-hidden="true">🛡️</div>
+    <h1>Bienvenue dans Coffre-fort</h1>
+    <p class="muted">Tes mots de passe, chiffrés sur ton appareil. Commence par créer ton coffre, ou récupère celui d'un autre appareil.</p>
     <VaultSwitcher compact onChanged={onDone} />
     <div class="row modes" style="margin:16px 0 4px">
       <button class:primary={mode === "create"} onclick={() => (mode = "create")}>Nouveau coffre</button>
@@ -74,8 +80,14 @@
 
     {#if mode === "create"}
       <form onsubmit={create}>
+        <ol class="steps muted">
+          <li><b>Choisis un mot de passe maître</b> : le seul que tu devras retenir. Une phrase de 4 ou 5 mots est idéale.</li>
+          <li>Ensuite, un assistant t'aide à importer tes mots de passe et à tout configurer.</li>
+        </ol>
         <label for="pw">Mot de passe maître (10 caractères minimum)</label>
-        <input id="pw" type="password" bind:value={pw} autocomplete="new-password" />
+        <!-- svelte-ignore a11y_autofocus -->
+        <input id="pw" type="password" bind:value={pw} autocomplete="new-password" autofocus onkeydown={capsCheck} onkeyup={capsCheck} />
+        {#if caps}<div class="warn" role="status">⇪ Verrouillage des majuscules activé</div>{/if}
         <Strength password={pw} />
         <label for="pw2">Confirmer</label>
         <input id="pw2" type="password" bind:value={pw2} autocomplete="new-password" />
@@ -112,12 +124,15 @@
         <button class="primary" style="width:100%;margin-top:16px" disabled={busy}>{busy ? "Récupération…" : "Récupérer"}</button>
       </form>
     {/if}
-    {#if err}<div class="error">{err}</div>{/if}
+    <ErrorBox error={err} />
   </div>
 </div>
 
 <style>
   .modes { flex-wrap: wrap; }
+  .hero { font-size: 40px; margin-bottom: 4px; }
+  .steps { padding-left: 18px; font-size: 13px; line-height: 1.5; margin: 6px 0 0; }
+  .warn { color: var(--warn); font-size: 13px; margin-top: 4px; }
   .modes button { flex: 1 1 auto; min-width: 0; }
   .filebtn { display: inline-block; margin: 0; color: var(--text); font-size: 14px; background: var(--bg3); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 </style>

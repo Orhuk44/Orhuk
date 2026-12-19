@@ -16,3 +16,30 @@
             android:taskAffinity=""
             android:theme="@style/Theme.Material3.Dark.NoActionBar"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Widget, tuile des réglages rapides et activité relais (2.0) -->
+        <receiver
+            android:name=".CoffreWidget"
+            android:label="Coffre-fort"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/coffre_widget_info" />
+        </receiver>
+        <service
+            android:name=".CoffreTile"
+            android:label="Coffre-fort"
+            android:icon="@drawable/coffre_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <activity
+            android:name=".LaunchActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />

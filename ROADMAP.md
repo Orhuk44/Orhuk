@@ -83,6 +83,12 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 - ✅ (1.5) Interface en anglais (Réglages › Apparence › Langue ; remplissage Android selon la langue du téléphone) — l'extension navigateur reste en français
 - ⬜ Raccourcis personnalisables
 
+## 1.7 → 2.0 Expérience utilisateur ✅
+- ✅ 1.7 Prise en main : assistant de premier lancement (import, kit de récupération, Windows Hello, synchro, extension ou remplissage Android), écran de déverrouillage plus clair (coffre sélectionné, Windows Hello en un clic, Verr. Maj), messages d'erreur avec une piste pour corriger
+- ✅ 1.8 Navigation : palette Ctrl+K (chercher, copier, ouvrir au clavier), logos des sites (téléchargés depuis le site lui-même, en cache local), tri et filtres rapides, glisser-déposer vers les dossiers / favoris / corbeille, sélection multiple et actions groupées, mini-fenêtre de recherche depuis la zone de notification
+- ✅ 1.9 Extension : nouveau popup (comptes du site, recherche dans tout le coffre, générateur réglable), mise à jour proposée après un changement de mot de passe, « Ne jamais proposer sur ce site », remplissage en un clic des formulaires en plusieurs étapes
+- ✅ 2.0 Finitions : animations douces (désactivables), compte à rebours visible après une copie avec « Effacer maintenant », thèmes (clair, sombre, système, OLED, contraste élevé), couleurs d'accent, taille du texte, mode compact, accessibilité (lecteur d'écran, focus visible, navigation au clavier dans la grille et les fenêtres), centre de sécurité avec plan d'action et « Corriger en 1 clic », Android : balayage pour copier, widget d'écran d'accueil et tuile des réglages rapides
+
 ## Nouvelles idées (recherche de décembre 2026)
 - ⬜ Sites qui proposent la 2FA alors que tu ne l'as pas activée (liste publique 2fa.directory)
 - ⬜ Alias e-mail à l'inscription (SimpleLogin ou addy.io, avec ta clé) pour ne jamais donner ta vraie adresse

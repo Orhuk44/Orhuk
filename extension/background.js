@@ -5,6 +5,30 @@ import { api } from "./api.js";
 
 const store = chrome.storage.session ?? chrome.storage.local;
 const key = (tabId) => `pending-${tabId}`;
+const fkey = (tabId) => `filled-${tabId}`;
+
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; } };
+// Même site au sens large : accounts.google.com et google.com, login.live.com et live.com…
+const siteOf = (host) => host.split(".").slice(-2).join(".");
+const sameSite = (a, b) => !!a && !!b && siteOf(a) === siteOf(b);
+
+// Sites où l'utilisateur ne veut plus de propositions.
+async function neverList() {
+  const { neverSites = [] } = await chrome.storage.local.get("neverSites");
+  return neverSites;
+}
+async function isNever(url) {
+  const h = hostOf(url);
+  return (await neverList()).some((n) => h === n || h.endsWith("." + n));
+}
+
+// Dernier compte rempli dans l'onglet : sert aux formulaires en plusieurs
+// étapes (identifiant puis mot de passe) et aux changements de mot de passe.
+async function remembered(tabId, url, maxAge = 5 * 60000) {
+  const r = (await store.get(fkey(tabId)))[fkey(tabId)];
+  if (!r || Date.now() - r.ts > maxAge || !sameSite(r.host, hostOf(url))) return null;
+  return r;
+}
 
 // --- Clés d'accès (passkeys) -------------------------------------------------
 // La page demande ; l'extension ouvre sa propre fenêtre de confirmation, qui
@@ -59,8 +83,29 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       switch (msg.type) {
         case "logins": {
           const { autofill = true, offerSave = true } = await chrome.storage.local.get(["autofill", "offerSave"]);
+          if (await isNever(url)) return reply({ never: true, logins: [] });
           const res = await api("/logins", { url, strict: true });
           return reply({ ...res, autofill, offerSave });
+        }
+        case "never": {
+          const h = hostOf(url);
+          const list = await neverList();
+          if (h && !list.includes(h)) await chrome.storage.local.set({ neverSites: [...list, h] });
+          await store.remove(key(tabId));
+          return reply({ ok: true, host: h });
+        }
+        case "remember": {
+          // Le contenu ne peut retenir qu'un compte réellement proposé pour ce site.
+          await store.set({ [fkey(tabId)]: { id: msg.id, username: msg.username || "", host: hostOf(url), ts: Date.now() } });
+          return reply({});
+        }
+        case "continue": {
+          // Étape « mot de passe » d'un formulaire en plusieurs pages.
+          if (await isNever(url)) return reply({});
+          const r = await remembered(tabId, url, 3 * 60000);
+          if (!r || r.stepDone) return reply({});
+          await store.set({ [fkey(tabId)]: { ...r, stepDone: true } });
+          return reply({ id: r.id });
         }
         case "fill":
           return reply(await api("/fill", { id: msg.id, url, strict: true }));
@@ -79,10 +124,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         case "captured": {
           // Identifiants soumis : faut-il proposer de les enregistrer ?
           const { offerSave = true } = await chrome.storage.local.get("offerSave");
-          if (!offerSave || !msg.password) return reply({});
-          const r = await api("/save", { url, username: msg.username || "", password: msg.password, check: true });
+          if (!offerSave || !msg.password || (await isNever(url))) return reply({});
+          // Changement de mot de passe : on vise le compte rempli juste avant.
+          const rem = await remembered(tabId, url, 30 * 60000);
+          const username = msg.username || (msg.change ? rem?.username : "") || "";
+          const id = msg.change || !msg.username || msg.username === rem?.username ? rem?.id : undefined;
+          const r = await api("/save", { url, username, password: msg.password, check: true, id });
           if (r.status === "new" || r.status === "update") {
-            await store.set({ [key(tabId)]: { url, username: msg.username || "", password: msg.password, status: r.status, ts: Date.now() } });
+            await store.set({ [key(tabId)]: { url, username, password: msg.password, status: r.status, id, ts: Date.now() } });
           }
           return reply({ status: r.status });
         }
@@ -97,7 +146,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const p = (await store.get(key(tabId)))[key(tabId)];
           await store.remove(key(tabId));
           if (!p) return reply({ error: "rien à enregistrer" });
-          return reply(await api("/save", { url: p.url, username: p.username, password: p.password }));
+          const r = await api("/save", { url: p.url, username: p.username, password: p.password, id: p.id });
+          if (p.id && r.status === "updated") await store.remove(fkey(tabId));
+          return reply(r);
         }
         case "dismiss":
           await store.remove(key(tabId));
@@ -112,7 +163,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // réponse asynchrone
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => store.remove(key(tabId)));
+chrome.tabs.onRemoved.addListener((tabId) => store.remove([key(tabId), fkey(tabId)]));
 
 // Clic droit dans un champ : « Générer un mot de passe ».
 chrome.runtime.onInstalled.addListener(() => {

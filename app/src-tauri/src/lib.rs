@@ -12,6 +12,7 @@ mod biometric;
 mod share;
 mod sshagent;
 mod sync;
+mod ux;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -131,6 +132,15 @@ pub fn run() {
             bridge_commands::bridge_new_token,
             autotype::autotype_entry,
             autotype::autotype_candidates,
+            ux::entries_bulk,
+            ux::clipboard_clear,
+            ux::favicon,
+            ux::favicon_clear,
+            ux::show_main,
+            ux::hide_mini,
+            ux::fix_begin,
+            ux::fix_commit,
+            ux::launch_action,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Coffre-fort");
@@ -204,11 +214,12 @@ fn data_dir(app: &tauri::App) -> Result<std::path::PathBuf, Box<dyn std::error::
 #[cfg(desktop)]
 fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::menu::{Menu, MenuItem};
-    use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     let open = MenuItem::with_id(app, "open", "Ouvrir Coffre-fort", true, None::<&str>)?;
+    let mini = MenuItem::with_id(app, "mini", "Recherche rapide", true, None::<&str>)?;
     let lock = MenuItem::with_id(app, "lock", "Verrouiller", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &lock, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &mini, &lock, &quit])?;
     let show = |app: &tauri::AppHandle| {
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.unminimize();
@@ -223,6 +234,7 @@ fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             "open" => show(app),
+            "mini" => ux::toggle_mini(app, None),
             "lock" => {
                 let st = app.state::<AppState>();
                 *st.0.vault.lock().unwrap() = None;
@@ -232,8 +244,13 @@ fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         })
         .on_tray_icon_event(move |tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
-                show(tray.app_handle());
+            // Clic gauche : mini-fenêtre de recherche ; double-clic : fenêtre principale.
+            match event {
+                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, position, .. } => {
+                    ux::toggle_mini(tray.app_handle(), Some((position.x, position.y)));
+                }
+                TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => show(tray.app_handle()),
+                _ => {}
             }
         })
         .build(app)?;

@@ -11,21 +11,22 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 - **Plusieurs coffres** (perso, travail…), chacun avec son mot de passe et sa synchro.
 - Connexions, signets, identités (pour remplir les formulaires), cartes bancaires, notes sécurisées.
 - Dossiers et sous-dossiers, tags, favoris, champs personnalisés, **pièces jointes chiffrées**, historique des mots de passe et des 10 dernières versions de chaque entrée, rappel de changement (expiration).
-- Affichage en tuiles ou en liste, bouton « Ouvrir et remplir », recherche rapide globale **Ctrl+Maj+Espace**.
+- Affichage en grille ou en liste avec **logos des sites**, tri et filtres rapides, **glisser-déposer** vers les dossiers, **sélection multiple** et actions groupées, bouton « Ouvrir et remplir », recherche rapide globale **Ctrl+Maj+Espace**, **palette de commandes Ctrl+K**, **mini-fenêtre** de recherche depuis la zone de notification.
+- **Assistant de premier lancement**, messages d'erreur avec une piste pour corriger, thèmes (clair, sombre, système, OLED, contraste élevé), couleur d'accent, taille du texte, mode compact.
 - Codes 2FA de tes comptes (y compris Steam Guard) ; ajout en scannant le QR code (caméra sur Android, image sur PC).
 - Générateur de mots de passe et de phrases de passe (liste de 4096 mots français).
 - Copie avec **effacement automatique du presse-papier** (et exclusion de l'historique Win+V), **verrouillage après inactivité**.
-- **Centre de sécurité** : score, mots de passe faibles, réutilisés, anciens, et vérification des fuites (Have I Been Pwned, sans envoyer tes mots de passe), doublons avec fusion, surveillance gratuite des adresses e-mail (XposedOrNot, ou Have I Been Pwned avec ta clé), vérification automatique chaque semaine avec notification.
+- **Centre de sécurité** : score avec plan d'action et **« Corriger en 1 clic »** (nouveau mot de passe copié + page de changement du site ouverte), mots de passe faibles, réutilisés, anciens, et vérification des fuites (Have I Been Pwned, sans envoyer tes mots de passe), doublons avec fusion, surveillance gratuite des adresses e-mail (XposedOrNot, ou Have I Been Pwned avec ta clé), vérification automatique chaque semaine avec notification.
 - **Partage sécurisé** d'une entrée : fichier HTML chiffré à ouvrir dans n'importe quel navigateur, avec une phrase secrète transmise à part.
 - Corbeille avec restauration, clés SSH, saisie automatique dans les applis Windows (**Ctrl+Alt+A**).
 - Verrouillage quand Windows se verrouille ou sort de veille ; icône dans la zone de notification ; lancement au démarrage (option) ; mode portable (`portable.txt` à côté de l'exe).
-- Android : captures d'écran bloquées dans l'app ; **remplissage automatique** dans les applications et les navigateurs (Paramètres › Remplissage automatique dans les apps), avec enregistrement des nouveaux identifiants.
+- Android : balayage d'un élément pour copier (droite : mot de passe, gauche : identifiant), **widget** d'écran d'accueil (recherche, mot de passe généré, verrouillage) et **tuile des réglages rapides** ; captures d'écran bloquées dans l'app ; **remplissage automatique** dans les applications et les navigateurs (Paramètres › Remplissage automatique dans les apps), avec enregistrement des nouveaux identifiants.
 - **Import** : fichiers KeePass `.kdbx`, Chrome / Edge / Firefox, Bitwarden (CSV/JSON), KeePass / KeePassXC (CSV/XML), 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV générique. Export CSV et sauvegarde chiffrée.
 - **Sauvegardes automatiques** quotidiennes dans le dossier de ton choix, restauration depuis un fichier.
 - **Agent SSH** sous Windows : `ssh` et `git` utilisent les clés SSH du coffre.
 - **Mises à jour automatiques** (version installée sur Windows) ; sur Android et avec l'exe portable, l'app prévient et ouvre la page de téléchargement.
 - **Synchronisation** entre appareils via un dépôt GitHub privé (seul le fichier chiffré y est envoyé) ; transfert vers le téléphone par QR code.
-- **Extension navigateur** (Chrome, Edge, Firefox) : remplissage automatique des connexions, remplissage des formulaires avec une identité ou une carte bancaire, générateur (clic droit dans un champ), proposition d'enregistrer les nouveaux mots de passe.
+- **Extension navigateur** (Chrome, Edge, Firefox) : remplissage automatique des connexions, remplissage des formulaires avec une identité ou une carte bancaire, générateur (clic droit dans un champ), proposition d'enregistrer les nouveaux mots de passe et de mettre à jour un mot de passe changé, « Ne jamais proposer sur ce site », formulaires en plusieurs étapes, popup avec recherche dans tout le coffre et générateur.
 
 ## Télécharger
 Les builds sont produits par GitHub Actions (onglet **Actions** ou **Releases**) :
@@ -55,7 +56,9 @@ L'option se désactive dans les options de l'extension.
 |---|---|
 | Ctrl+Maj+Espace | (partout) afficher Coffre-fort et rechercher |
 | Ctrl+Alt+A | (partout) saisie automatique dans l'application active |
+| Ctrl+K | palette de commandes : chercher, puis Entrée (ouvrir), Ctrl+Entrée (copier le mot de passe), Ctrl+B, Ctrl+T, Maj+Entrée (site) |
 | Ctrl+F / Ctrl+N / Ctrl+L | rechercher / nouvelle entrée / verrouiller |
+| Ctrl+clic / Maj+clic / Ctrl+A | sélection multiple ; Suppr met la sélection à la corbeille |
 | Ctrl+G / Ctrl+, | générateur / réglages |
 | ↑ ↓ | parcourir la liste |
 | Ctrl+B / Ctrl+C / Ctrl+T | copier identifiant / mot de passe / code 2FA de l'entrée ouverte |

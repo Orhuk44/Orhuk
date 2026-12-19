@@ -5,7 +5,7 @@ const main = document.getElementById("main");
 function message(text, cls = "muted") {
   main.replaceChildren();
   const p = document.createElement("p");
-  p.className = cls;
+  p.className = cls + " msg";
   p.textContent = text;
   main.append(p);
 }
@@ -139,171 +139,252 @@ function fillGenerated(password) {
   return targets.length;
 }
 
-function section(text) {
-  const h = document.createElement("div");
-  h.className = "section muted";
-  h.textContent = text;
-  main.append(h);
+
+// --- Interface ---------------------------------------------------------------
+const $ = (tag, props = {}, ...kids) => {
+  const el = Object.assign(document.createElement(tag), props);
+  for (const k of kids) if (k != null) el.append(k);
+  return el;
+};
+const status = document.getElementById("status");
+const search = document.getElementById("q");
+const tabs = document.querySelectorAll("[data-tab]");
+let tab = null; // onglet du navigateur
+let host = "";
+let view = "site";
+
+function flash(btn, text) {
+  const old = btn.textContent;
+  btn.textContent = text;
+  btn.classList.add("ok");
+  setTimeout(() => { btn.textContent = old; btn.classList.remove("ok"); }, 1400);
 }
 
-async function cards(tab) {
-  let res;
-  try { res = await api("/cards"); } catch { return; }
-  if (res.locked || !res.cards?.length) return;
-  section("Payer avec une carte");
-  for (const c of res.cards) {
-    const row = document.createElement("div");
-    row.className = "item";
-    const label = document.createElement("div");
-    label.className = "grow";
-    const t = document.createElement("b");
-    t.textContent = "💳 " + c.title;
-    const u = document.createElement("div");
-    u.className = "muted";
-    u.textContent = [c.holder, c.last4 && "•••• " + c.last4].filter(Boolean).join(" · ");
-    label.append(t, u);
-    const b = document.createElement("button");
-    b.textContent = "Remplir";
-    b.addEventListener("click", async () => {
-      if (!tab.url.startsWith("https://")) return message("Par sécurité, une carte n'est remplie que sur une page HTTPS.", "error");
-      try {
-        const card = await api("/card", { id: c.id });
-        const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillCard, args: [card] });
-        b.textContent = r?.result ? `${r.result} champ(s) ✓` : "Aucun champ trouvé";
-      } catch (e) {
-        message(e.message, "error");
-      }
-    });
-    row.append(label, b);
-    main.append(row);
-  }
+// Copie avec effacement automatique après 20 s.
+async function copyValue(value, btn) {
+  await navigator.clipboard.writeText(value);
+  flash(btn, "Copié ✓");
+  setTimeout(async () => {
+    const cur = await navigator.clipboard.readText().catch(() => null);
+    if (cur === value) await navigator.clipboard.writeText("");
+  }, 20000);
 }
 
-function generator(tab) {
-  section("Nouveau mot de passe");
-  const row = document.createElement("div");
-  row.className = "item";
-  const out = document.createElement("div");
-  out.className = "grow mono";
-  out.textContent = "20 caractères, généré par l'app";
-  const b = document.createElement("button");
-  b.textContent = "Générer et remplir";
-  b.addEventListener("click", async () => {
-    try {
-      const { password } = await api("/generate", { length: 20 });
-      out.textContent = password;
-      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillGenerated, args: [password] });
-      await navigator.clipboard.writeText(password);
-      b.textContent = r?.result ? `Rempli (${r.result}) et copié ✓` : "Copié ✓";
-    } catch (e) {
-      message(e.message, "error");
-    }
+function avatar(title) {
+  const colors = ["#5b7cfa", "#e0605e", "#3fb27f", "#d9922e", "#a46ee0", "#2fa7c4", "#d65b9c"];
+  let h = 0;
+  for (const c of title.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return $("span", { className: "av", textContent: (title.replace(/^(https?:\/\/)?(www\.)?/i, "")[0] || "?").toUpperCase(), style: `background:${colors[h % colors.length]}` });
+}
+
+function accountRow(l, { onSite }) {
+  const label = $("div", { className: "grow" }, $("b", { textContent: l.title }), $("div", { className: "muted", textContent: l.username || "(sans identifiant)" }));
+  const acts = $("div", { className: "acts" });
+  const cpUser = $("button", { className: "icon", title: "Copier l'identifiant", textContent: "👤" });
+  cpUser.addEventListener("click", async () => {
+    try { copyValue((await api("/secret", { id: l.id, field: "username" })).value, cpUser); } catch (e) { message(e.message, "error"); }
   });
-  row.append(out, b);
-  main.append(row);
-}
-
-async function identities(tab) {
-  let res;
-  try {
-    res = await api("/identities");
-  } catch {
-    return;
-  }
-  if (res.locked || !res.identities?.length) return;
-  const h = document.createElement("div");
-  h.className = "section muted";
-  h.textContent = "Remplir un formulaire avec une identité";
-  main.append(h);
-  for (const i of res.identities) {
-    const row = document.createElement("div");
-    row.className = "item";
-    const label = document.createElement("div");
-    label.className = "grow";
-    const t = document.createElement("b");
-    t.textContent = "🪪 " + i.title;
-    const u = document.createElement("div");
-    u.className = "muted";
-    u.textContent = [i.name, i.email].filter(Boolean).join(" · ");
-    label.append(t, u);
-    const b = document.createElement("button");
-    b.textContent = "Remplir";
-    b.addEventListener("click", async () => {
-      try {
-        const id = await api("/identity", { id: i.id });
-        const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillIdentity, args: [id] });
-        b.textContent = r?.result ? `${r.result} champ(s) ✓` : "Aucun champ trouvé";
-      } catch (e) {
-        message(e.message, "error");
-      }
+  const cpPw = $("button", { className: "icon", title: "Copier le mot de passe (effacé après 20 s)", textContent: "🔑" });
+  cpPw.addEventListener("click", async () => {
+    try { copyValue((await api("/secret", { id: l.id, field: "password" })).value, cpPw); } catch (e) { message(e.message, "error"); }
+  });
+  acts.append(cpUser, cpPw);
+  if (l.has_totp) {
+    const cpOtp = $("button", { className: "icon", title: "Copier le code 2FA", textContent: "⏱️" });
+    cpOtp.addEventListener("click", async () => {
+      try { copyValue((await api("/secret", { id: l.id, field: "totp" })).value, cpOtp); } catch (e) { message(e.message, "error"); }
     });
-    row.append(label, b);
-    main.append(row);
+    acts.append(cpOtp);
   }
-}
-
-async function run() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.url?.startsWith("http")) return message("Ouvre une page web pour remplir un identifiant.");
-  let res;
-  try {
-    res = await api("/logins", { url: tab.url });
-  } catch (e) {
-    return message(e.message, "error");
-  }
-  if (res.locked) return message("Le coffre est verrouillé : déverrouille l'application.");
-  document.getElementById("host").textContent = res.host;
-  main.replaceChildren();
-  if (!res.logins.length) message("Aucun identifiant enregistré pour ce site.");
-  for (const l of res.logins) {
-    const row = document.createElement("div");
-    row.className = "item";
-    const label = document.createElement("div");
-    label.className = "grow";
-    const t = document.createElement("b");
-    t.textContent = l.title;
-    const u = document.createElement("div");
-    u.className = "muted";
-    u.textContent = l.username;
-    label.append(t, u);
-    const fill = document.createElement("button");
-    fill.textContent = "Remplir";
-    fill.className = "primary";
+  const row = $("div", { className: "item" }, avatar(l.title), label, acts);
+  if (onSite) {
+    const fill = $("button", { className: "primary", textContent: "Remplir" });
     fill.addEventListener("click", async () => {
       try {
         const creds = await api("/fill", { id: l.id, url: tab.url });
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillPage, args: [creds] });
         window.close();
-      } catch (e) {
-        message(e.message, "error");
-      }
+      } catch (e) { message(e.message, "error"); }
     });
-    const cp = document.createElement("button");
-    cp.textContent = "Copier";
-    cp.title = "Copier le mot de passe (effacé après 20 s)";
-    cp.addEventListener("click", async () => {
-      try {
-        const creds = await api("/fill", { id: l.id, url: tab.url });
-        await navigator.clipboard.writeText(creds.password);
-        cp.textContent = "Copié ✓";
-        setTimeout(async () => {
-          const cur = await navigator.clipboard.readText().catch(() => null);
-          if (cur === creds.password) await navigator.clipboard.writeText("");
-        }, 20000);
-      } catch (e) {
-        message(e.message, "error");
-      }
+    row.append(fill);
+  } else if (l.url) {
+    const open = $("button", { className: "icon", title: "Ouvrir le site", textContent: "↗" });
+    open.addEventListener("click", () => {
+      const u = /^[a-z]+:\/\//i.test(l.url) ? l.url : `https://${l.url}`;
+      if (/^https?:\/\//i.test(u)) chrome.tabs.create({ url: u });
     });
-    row.append(label, cp, fill);
-    main.append(row);
+    acts.append(open);
   }
-  await identities(tab);
-  await cards(tab);
-  generator(tab);
+  return row;
 }
+
+function section(text) {
+  main.append($("div", { className: "section muted", textContent: text }));
+}
+
+async function neverBanner() {
+  const { neverSites = [] } = await chrome.storage.local.get("neverSites");
+  const n = neverSites.find((s) => host === s || host.endsWith("." + s));
+  if (!n) return;
+  const b = $("button", { className: "link", textContent: "Réactiver" });
+  b.addEventListener("click", async () => {
+    await chrome.storage.local.set({ neverSites: neverSites.filter((s) => s !== n) });
+    render();
+  });
+  main.append($("div", { className: "banner" }, $("span", { className: "grow", textContent: `Propositions désactivées sur ${n}.` }), b));
+}
+
+async function cards() {
+  let res;
+  try { res = await api("/cards"); } catch { return; }
+  if (res.locked || !res.cards?.length) return;
+  section("Cartes bancaires");
+  for (const c of res.cards) {
+    const b = $("button", { textContent: "Remplir" });
+    b.addEventListener("click", async () => {
+      if (!tab.url.startsWith("https://")) return message("Par sécurité, une carte n'est remplie que sur une page HTTPS.", "error");
+      try {
+        const card = await api("/card", { id: c.id });
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillCard, args: [card] });
+        flash(b, r?.result ? `${r.result} champ(s) ✓` : "Aucun champ");
+      } catch (e) { message(e.message, "error"); }
+    });
+    main.append($("div", { className: "item" }, $("span", { className: "av glyph", textContent: "💳" }),
+      $("div", { className: "grow" }, $("b", { textContent: c.title }), $("div", { className: "muted", textContent: [c.holder, c.last4 && "•••• " + c.last4].filter(Boolean).join(" · ") })), b));
+  }
+}
+
+async function identities() {
+  let res;
+  try { res = await api("/identities"); } catch { return; }
+  if (res.locked || !res.identities?.length) return;
+  section("Identités (formulaires)");
+  for (const i of res.identities) {
+    const b = $("button", { textContent: "Remplir" });
+    b.addEventListener("click", async () => {
+      try {
+        const id = await api("/identity", { id: i.id });
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillIdentity, args: [id] });
+        flash(b, r?.result ? `${r.result} champ(s) ✓` : "Aucun champ");
+      } catch (e) { message(e.message, "error"); }
+    });
+    main.append($("div", { className: "item" }, $("span", { className: "av glyph", textContent: "🪪" }),
+      $("div", { className: "grow" }, $("b", { textContent: i.title }), $("div", { className: "muted", textContent: [i.name, i.email].filter(Boolean).join(" · ") })), b));
+  }
+}
+
+async function siteView() {
+  if (!tab?.url?.startsWith("http")) return message("Ouvre une page web pour remplir un identifiant, ou recherche un compte ci-dessus.");
+  let res;
+  try { res = await api("/logins", { url: tab.url }); } catch (e) { return message(e.message, "error"); }
+  if (res.locked) return locked();
+  host = res.host;
+  document.getElementById("host").textContent = res.host;
+  main.replaceChildren();
+  await neverBanner();
+  section(`Comptes pour ${res.host}`);
+  if (!res.logins.length) main.append($("p", { className: "muted msg", textContent: "Aucun compte enregistré pour ce site. Connecte-toi : Coffre-fort proposera de l'enregistrer." }));
+  for (const l of res.logins) main.append(accountRow(l, { onSite: true }));
+  await identities();
+  await cards();
+}
+
+let searchTimer = null;
+async function searchView(q) {
+  let res;
+  try { res = await api("/search", { query: q }); } catch (e) { return message(e.message, "error"); }
+  if (res.locked) return locked();
+  main.replaceChildren();
+  section(`Résultats pour « ${q} »`);
+  if (!res.logins.length) main.append($("p", { className: "muted msg", textContent: "Aucun compte trouvé." }));
+  const siteIds = new Set();
+  try { (await api("/logins", { url: tab?.url || "" })).logins?.forEach((l) => siteIds.add(l.id)); } catch {}
+  for (const l of res.logins) main.append(accountRow(l, { onSite: siteIds.has(l.id) }));
+}
+
+function locked() {
+  status.textContent = "🔒 Verrouillé";
+  status.className = "pill warn";
+  message("Le coffre est verrouillé : déverrouille l'application Coffre-fort (Windows Hello, PIN ou mot de passe).");
+}
+
+function generatorView() {
+  main.replaceChildren();
+  const out = $("div", { className: "genout mono", textContent: "…" });
+  const len = $("input", { type: "range", min: 8, max: 64, value: 20 });
+  const lenLabel = $("span", { textContent: "20 caractères" });
+  const sym = $("input", { type: "checkbox", checked: true });
+  const dig = $("input", { type: "checkbox", checked: true });
+  let current = "";
+  async function gen() {
+    try {
+      current = (await api("/generate", { length: Number(len.value), symbols: sym.checked, digits: dig.checked })).password;
+      out.textContent = current;
+    } catch (e) { message(e.message, "error"); }
+  }
+  len.addEventListener("input", () => { lenLabel.textContent = `${len.value} caractères`; gen(); });
+  sym.addEventListener("change", gen);
+  dig.addEventListener("change", gen);
+  const again = $("button", { textContent: "↻ Autre" });
+  again.addEventListener("click", gen);
+  const cp = $("button", { textContent: "Copier" });
+  cp.addEventListener("click", () => current && copyValue(current, cp));
+  const fill = $("button", { className: "primary", textContent: "Remplir la page" });
+  fill.addEventListener("click", async () => {
+    if (!current || !tab?.id) return;
+    try {
+      const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillGenerated, args: [current] });
+      await navigator.clipboard.writeText(current);
+      flash(fill, r?.result ? `Rempli (${r.result}) et copié ✓` : "Copié ✓");
+    } catch (e) { message(e.message, "error"); }
+  });
+  main.append(
+    $("div", { className: "gen" },
+      out,
+      $("div", { className: "row" }, len, lenLabel),
+      $("label", { className: "row" }, sym, " Symboles (!@#…)"),
+      $("label", { className: "row" }, dig, " Chiffres"),
+      $("div", { className: "row end" }, again, cp, fill),
+      $("p", { className: "muted small", textContent: "Après l'inscription, Coffre-fort propose d'enregistrer le compte." }),
+    ),
+  );
+  gen();
+}
+
+function render() {
+  tabs.forEach((t) => t.classList.toggle("on", t.dataset.tab === view));
+  const q = search.value.trim();
+  if (view === "gen") return generatorView();
+  if (q) return searchView(q);
+  return siteView();
+}
+
+tabs.forEach((t) => t.addEventListener("click", () => { view = t.dataset.tab; if (view === "site") search.value = ""; render(); }));
+search.addEventListener("input", () => {
+  view = "site";
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(render, 150);
+});
+search.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") main.querySelector("button.primary")?.click();
+});
 
 document.getElementById("opts").addEventListener("click", (e) => {
   e.preventDefault();
   chrome.runtime.openOptionsPage();
 });
-run();
+
+(async () => {
+  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  try {
+    const st = await api("/status");
+    if (st.locked) { search.disabled = true; return locked(); }
+    status.textContent = "🔓 Déverrouillé";
+    status.className = "pill ok";
+  } catch (e) {
+    status.textContent = "Hors ligne";
+    status.className = "pill warn";
+    return message(e.message, "error");
+  }
+  render();
+})();

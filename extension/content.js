@@ -50,10 +50,13 @@
   async function fill(id, fields) {
     const creds = await send({ type: "fill", id });
     if (creds.error) return false;
-    setValue(fields.user, creds.username);
+    if (!fields.user?.value || fields.user.value !== creds.username) setValue(fields.user, creds.username);
     setValue(fields.pw, creds.password);
     if (fields.otp && !fields.pw && !fields.user) setValue(fields.otp, creds.totp);
     filled.add(fields.pw || fields.user);
+    // Retenu pour l'étape suivante (mot de passe sur une autre page) et
+    // pour reconnaître un changement de mot de passe sur ce compte.
+    send({ type: "remember", id, username: creds.username });
     return true;
   }
 
@@ -123,6 +126,7 @@
     const out = [];
     if (kind === "user" || kind === "pw" || kind === "newpw" || kind === "otp") {
       if (!cache || cache.locked || cache.error) cache = await send({ type: "logins" });
+      if (cache.never) return [];
       if (cache.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => { cache = null; })];
       if (cache.error) return [];
       const logins = cache.logins || [];
@@ -148,6 +152,7 @@
           const targets = kind === "newpw" ? all.filter((i) => kindOf(i) === "newpw" || i === t) : [t];
           for (const i of targets.length ? targets : [t]) setValue(i, r.password);
         }));
+      if (out.length) out.push(neverItem());
       return out;
     }
     if (kind === "identity" || (kind === "user" && !el.form?.querySelector('input[type="password"]'))) {
@@ -173,10 +178,19 @@
     return out;
   }
 
+  function neverItem() {
+    const b = item("🚫 Ne jamais proposer sur ce site", "", async () => {
+      const r = await send({ type: "never" });
+      if (r.ok) { cache = { never: true, logins: [] }; document.getElementById("coffre-fort-save")?.remove(); }
+    });
+    b.classList.add("cf-never");
+    return b;
+  }
+
   async function openFor(el) {
     if (!el || dismissed.has(el) || (menu && menuFor === el)) return;
     const kind = kindOf(el);
-    if (!kind) return;
+    if (!kind || cache?.never) return;
     const items = await itemsFor(el, kind);
     if (document.activeElement !== el || !items.length) return;
     closeMenu();
@@ -238,7 +252,16 @@
     try {
       if (!cache || cache.locked) cache = await send({ type: "logins" });
       const logins = cache.logins || [];
-      if (cache.error || cache.locked || !logins.length) return;
+      if (cache.never || cache.error || cache.locked || !logins.length) return;
+      // Formulaire en plusieurs étapes : le compte choisi à l'étape
+      // « identifiant » remplit tout seul le mot de passe qui apparaît ensuite.
+      if (fields.pw && !fields.pw.value) {
+        const c = await send({ type: "continue" });
+        if (c?.id && logins.some((l) => l.id === c.id)) {
+          await fill(c.id, fields);
+          return;
+        }
+      }
       // Ne jamais écraser ce que l'utilisateur a déjà tapé.
       const empty = (!fields.pw || !fields.pw.value) && (!fields.user || !fields.user.value);
       if (cache.autofill && logins.length === 1 && empty) {
@@ -259,11 +282,23 @@
   // --- Proposition d'enregistrement ---------------------------------------
   // On capture identifiant + mot de passe au moment de la soumission.
   let lastCapture = 0;
+  // Formulaire de changement de mot de passe : ancien + nouveau (+ confirmation).
+  function newPassword() {
+    const pws = [...document.querySelectorAll('input[type="password"]')].filter((i) => visible(i) && i.value);
+    const marked = pws.filter((i) => kindOf(i) === "newpw");
+    if (marked.length) return marked[0].value;
+    if (pws.length >= 3 && pws[1].value === pws[2].value && pws[0].value !== pws[1].value) return pws[1].value;
+    return null;
+  }
   function capture() {
+    if (cache?.never) return;
     const f = findFields();
-    if (!f.pw || !f.pw.value || Date.now() - lastCapture < 1500) return;
+    const fresh = newPassword();
+    const password = fresh || f.pw?.value;
+    if (!password || Date.now() - lastCapture < 1500) return;
     lastCapture = Date.now();
-    send({ type: "captured", username: f.user?.value || "", password: f.pw.value }).then((r) => {
+    const user = f.user && f.user.type !== "password" ? f.user.value : "";
+    send({ type: "captured", username: user || "", password, change: !!fresh }).then((r) => {
       // Si la page ne change pas (application d'une seule page), on propose ici.
       if (r?.status === "new" || r?.status === "update")
         setTimeout(() => send({ type: "pending" }).then((p) => p?.host && showSaveBar(p)), 2000);
@@ -273,16 +308,17 @@
   document.addEventListener(
     "click",
     (e) => {
+      if (e.target.closest?.("#coffre-fort-save, .coffre-fort-menu")) return;
       const b = e.target.closest?.('button, input[type="submit"]');
       const submits = b && (b.type === "submit" || (b.tagName === "BUTTON" && !b.getAttribute("type")));
-      if (submits && document.querySelector('input[type="password"]')?.value) capture();
+      if (submits && [...document.querySelectorAll('input[type="password"]')].some((i) => i.value)) capture();
     },
     true,
   );
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.key === "Enter" && e.target instanceof HTMLInputElement && document.querySelector('input[type="password"]')?.value) capture();
+      if (e.key === "Enter" && e.target instanceof HTMLInputElement && [...document.querySelectorAll('input[type="password"]')].some((i) => i.value)) capture();
     },
     true,
   );
@@ -300,10 +336,19 @@
     yes.className = "cf-primary";
     const no = document.createElement("button");
     no.textContent = "Pas maintenant";
+    const never = document.createElement("button");
+    never.textContent = "Jamais pour ce site";
+    never.className = "cf-link";
+    never.addEventListener("click", async () => {
+      await send({ type: "never" });
+      cache = { never: true, logins: [] };
+      bar.remove();
+    });
     yes.addEventListener("click", async () => {
       const r = await send({ type: "save" });
       txt.textContent = r.error ? r.error : r.locked ? "Coffre verrouillé : rien n'a été enregistré." : "Enregistré dans Coffre-fort ✓";
       yes.remove();
+      never.remove();
       no.textContent = "Fermer";
       cache = null;
       setTimeout(() => bar.remove(), 2500);
@@ -312,7 +357,7 @@
       send({ type: "dismiss" });
       bar.remove();
     });
-    bar.append(txt, yes, no);
+    bar.append(txt, yes, no, never);
     document.body.append(bar);
   }
   send({ type: "pending" }).then((p) => p?.host && showSaveBar(p));

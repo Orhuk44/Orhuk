@@ -31,6 +31,27 @@
   --ok: #138a5a;
   color-scheme: light;
 }
+[data-theme="oled"] {
+  --bg: #000000;
+  --bg2: #0a0b0e;
+  --bg3: #15171d;
+  --line: #23262f;
+}
+[data-theme="contraste"] {
+  --bg: #000000;
+  --bg2: #000000;
+  --bg3: #1a1a1a;
+  --line: #ffffff;
+  --text: #ffffff;
+  --muted: #e0e0e0;
+  --accent: #ffd400;
+  --accent2: #ffe55c;
+  --danger: #ff6b6b;
+  --warn: #ffd400;
+  --ok: #5dff9e;
+}
+[data-theme="contraste"] button.primary { color: #000; }
+[data-theme="contraste"] a, [data-theme="contraste"] .muted { text-decoration-color: currentColor; }
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; height: 100%; }
 body { overflow: hidden; user-select: none; }
@@ -87,3 +108,35 @@ h3 { font-size: 14px; margin: 22px 0 8px; color: var(--muted); text-transform: u
 .modal-bg { position: fixed; inset: 0; background: #000a; display: grid; place-items: center; z-index: 50; }
 .modal { width: min(460px, 92vw); }
 .modal h3 { margin-top: 0; text-transform: none; letter-spacing: 0; color: var(--text); font-size: 16px; }
+
+/* Clavier : contour bien visible sur l'élément actif. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
+.skip { position: fixed; left: 8px; top: -60px; z-index: 200; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; }
+.skip:focus { top: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Animations douces. */
+@keyframes cf-fade { from { opacity: 0; } }
+@keyframes cf-rise { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes cf-slide { from { opacity: 0; transform: translateX(24px); } }
+.modal-bg { animation: cf-fade .16s ease-out; }
+.modal { animation: cf-rise .2s cubic-bezier(.2, .8, .3, 1); }
+.card, .page > * { animation: cf-fade .2s ease-out; }
+button { transition: background-color .15s, border-color .15s, color .15s, transform .08s; }
+button:active:not(:disabled) { transform: scale(.97); }
+.no-motion *, .no-motion *::before, .no-motion *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+/* Mode compact : moins d'espace partout. */
+.compact input, .compact textarea, .compact select { padding: 6px 9px; }
+.compact button { padding: 5px 10px; }
+.compact label { margin: 8px 0 3px; }
+.compact .card { padding: 12px; }
+
+@media (forced-colors: active) {
+  button.primary { border: 2px solid ButtonText; }
+}
+.small { font-size: 12px; }

@@ -1,8 +1,9 @@
 <script>
   import { loc } from "./i18n.js";
   import { onMount } from "svelte";
-  import { call, strengthLabel } from "../api.svelte.js";
-  import { avatarColor, initial } from "./kinds.js";
+  import { call, strengthLabel, notify } from "../api.svelte.js";
+  import Logo from "./Logo.svelte";
+  import { trap } from "./a11y.js";
   let { onOpen } = $props();
   let r = $state(null);
   let tab = $state("all");
@@ -20,32 +21,104 @@
     checkingMail = true; mailErr = "";
     try { emails = await call("check_email_breaches"); } catch (e) { mailErr = e; } finally { checkingMail = false; }
   }
+  // Adresse des sites (pour les logos).
+  let urls = $state({});
+  let shownScore = $state(0);
   onMount(async () => {
     r = await call("run_audit");
+    requestAnimationFrame(() => (shownScore = r.score));
+    try { const l = await call("list_entries", { kind: "all" }); urls = Object.fromEntries(l.entries.map((e) => [e.id, e.url])); } catch {}
     try { keySet = (await call("get_settings")).hibp_key_set; } catch {}
   });
 
   const color = (s) => (s >= 80 ? "var(--ok)" : s >= 50 ? "var(--warn)" : "var(--danger)");
   const verdict = (s) => (s >= 90 ? "Excellent" : s >= 75 ? "Bon" : s >= 50 ? "Moyen" : "À améliorer");
   const R = 54, C = 2 * Math.PI * R;
+
+  // Corriger en 1 clic : nouveau mot de passe copié + page du site ouverte,
+  // puis enregistrement quand l'utilisateur confirme l'avoir changé.
+  let fix = $state(null); // { id, title, password, opened, show, busy }
+  async function startFix(id, title) {
+    try {
+      const f = await call("fix_begin", { id });
+      fix = { id, title, ...f, show: false, busy: false };
+    } catch (e) { notify(e, "error"); }
+  }
+  async function commitFix() {
+    fix.busy = true;
+    try {
+      const fixed = fix.id;
+      await call("fix_commit", { id: fixed, password: fix.password });
+      notify(`Mot de passe de « ${fix.title} » mis à jour`);
+      fix = null;
+      r = await call("run_audit");
+      shownScore = r.score;
+      if (breaches) breaches = breaches.filter((b) => b.id !== fixed);
+    } catch (e) { notify(e, "error"); if (fix) fix.busy = false; }
+  }
+  const KIND_INFO = {
+    "réutilisé": ["Réutilisé", "var(--danger)"],
+    "faible": ["Faible", "var(--danger)"],
+    "ancien": ["Ancien", "var(--warn)"],
+    "expiré": ["Expiré", "var(--warn)"],
+  };
+  const PRIO = { "réutilisé": 0, "faible": 1, "expiré": 2, "ancien": 3 };
+  const prio = (i) => Math.min(...i.kinds.map((k) => PRIO[k] ?? 9));
   const shown = $derived(
-    !r ? [] : tab === "all" ? r.issues : r.issues.filter((i) => i.kinds.includes(tab) || (tab === "ancien" && i.kinds.includes("expiré"))),
+    (!r ? [] : tab === "all" ? r.issues : r.issues.filter((i) => i.kinds.includes(tab) || (tab === "ancien" && i.kinds.includes("expiré")))).slice().sort((a, b) => prio(a) - prio(b)),
   );
+  const steps = $derived(!r ? [] : [
+    r.reused && { n: r.reused, t: "mot(s) de passe réutilisé(s) à remplacer", k: "réutilisé", c: "var(--danger)" },
+    r.weak && { n: r.weak, t: "mot(s) de passe faible(s) à renforcer", k: "faible", c: "var(--danger)" },
+    r.old && { n: r.old, t: "mot(s) de passe ancien(s) ou expiré(s) à renouveler", k: "ancien", c: "var(--warn)" },
+    r.no_2fa && { n: r.no_2fa, t: "compte(s) sans code 2FA : active la double authentification sur ces sites quand c'est possible", k: null, c: "var(--muted)" },
+  ].filter(Boolean));
 </script>
 
 <h2>Centre de sécurité</h2>
+{#if fix}
+  <div class="modal-bg" role="presentation">
+    <div class="modal card" use:trap role="dialog" aria-modal="true" aria-labelledby="fix-t">
+      <h3 id="fix-t">🔧 Corriger « {fix.title} »</h3>
+      <ol class="fixsteps">
+        <li class="done">Un nouveau mot de passe fort a été <b>copié</b>.
+          <div class="row pw"><span class="mono grow">{fix.show ? fix.password : "•".repeat(20)}</span><button class="icon ghost" onclick={() => (fix.show = !fix.show)}>{fix.show ? "Masquer" : "Afficher"}</button></div>
+        </li>
+        <li class:done={fix.opened}>{fix.opened ? "La page de changement de mot de passe du site s'est ouverte." : "Ouvre le site et va dans les réglages du compte, rubrique mot de passe."}</li>
+        <li>Saisis l'ancien mot de passe si le site le demande, puis <b>colle le nouveau</b> (Ctrl+V) et valide.</li>
+        <li>Reviens ici et enregistre : l'ancien mot de passe reste dans l'historique de l'élément.</li>
+      </ol>
+      <div class="row" style="justify-content:flex-end;margin-top:14px">
+        <button class="ghost" onclick={() => (fix = null)}>Annuler</button>
+        <button class="primary" disabled={fix.busy} onclick={commitFix}>C'est fait, enregistrer</button>
+      </div>
+    </div>
+  </div>
+{/if}
 {#if r}
   <div class="hero card">
     <svg viewBox="0 0 128 128" width="140" height="140">
       <circle cx="64" cy="64" r={R} fill="none" stroke="var(--bg3)" stroke-width="12" />
       <circle cx="64" cy="64" r={R} fill="none" stroke={color(r.score)} stroke-width="12" stroke-linecap="round"
-        stroke-dasharray={C} stroke-dashoffset={C * (1 - r.score / 100)} transform="rotate(-90 64 64)" />
+        stroke-dasharray={C} stroke-dashoffset={C * (1 - shownScore / 100)} transform="rotate(-90 64 64)" class="gauge" />
       <text x="64" y="62" text-anchor="middle" font-size="30" font-weight="700" fill="var(--text)">{r.score}</text>
       <text x="64" y="84" text-anchor="middle" font-size="11" fill="var(--muted)">sur 100</text>
     </svg>
     <div>
       <div class="verdict" style="color:{color(r.score)}">{verdict(r.score)}</div>
       <p class="muted">{r.total} mot{r.total > 1 ? "s" : ""} de passe analysé{r.total > 1 ? "s" : ""}. Corrige d'abord les mots de passe réutilisés : une seule fuite suffit à ouvrir tous les comptes qui le partagent.</p>
+      {#if steps.length}
+        <div class="plan">
+          <b>Pour monter ton score :</b>
+          {#each steps as st}
+            <button class="planstep" onclick={() => st.k && (tab = st.k)} disabled={!st.k}>
+              <span class="dot" style="background:{st.c}"></span><b>{st.n}</b> {st.t}
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <p style="color:var(--ok)">✅ Tout est en ordre. Bravo !</p>
+      {/if}
     </div>
   </div>
 
@@ -82,11 +155,12 @@
       {:else}
         <p style="color:var(--danger)">⚠️ {breaches.length} mot(s) de passe trouvé(s) dans des fuites : change-les en priorité.</p>
         {#each breaches as b}
-          <button class="issue" onclick={() => onOpen(b.id)}>
-            <span class="av" style="background:{avatarColor(b.title)}">{initial(b.title)}</span>
-            <span class="grow">{b.title}</span>
+          <div class="issue">
+            <Logo title={b.title} url={urls[b.id]} small />
+            <button class="ghost grow lnk2" onclick={() => onOpen(b.id)}>{b.title}</button>
             <span class="tag" style="color:var(--danger)">vu {b.count.toLocaleString(loc())} fois</span>
-          </button>
+            <button class="primary fixbtn" onclick={() => startFix(b.id, b.title)}>🔧 Corriger</button>
+          </div>
         {/each}
       {/if}
     {/if}
@@ -114,13 +188,13 @@
   </div>
 
   <h3>À corriger</h3>
-  {#each shown as i}
-    <button class="issue" onclick={() => onOpen(i.id)}>
-      <span class="av" style="background:{avatarColor(i.title)}">{initial(i.title)}</span>
-      <span class="grow">{i.title}</span>
-      {#each i.kinds as k}<span class="tag">{k}</span>{/each}
-      <span class="muted">{strengthLabel[i.strength]}</span>
-    </button>
+  {#each shown as i (i.id)}
+    <div class="issue">
+      <Logo title={i.title} url={urls[i.id]} small />
+      <button class="ghost grow lnk2" onclick={() => onOpen(i.id)}>{i.title} <span class="muted small">{strengthLabel[i.strength]}</span></button>
+      {#each i.kinds as k}<span class="tag" style="color:{KIND_INFO[k]?.[1] ?? 'var(--muted)'};border-color:currentColor">{KIND_INFO[k]?.[0] ?? k}</span>{/each}
+      <button class="primary fixbtn" onclick={() => startFix(i.id, i.title)} title="Génère un mot de passe fort, le copie et ouvre la page de changement du site">🔧 Corriger</button>
+    </div>
   {:else}
     <p class="muted">Rien à signaler ici. 👍</p>
   {/each}
@@ -140,6 +214,19 @@
   .breach { max-width: 820px; box-sizing: border-box; }
   .breach p { line-height: 1.5; margin-top: 0; }
   .issue { width: 100%; max-width: 820px; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 6px; background: var(--bg2); }
-  .av { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; }
+  .gauge { transition: stroke-dashoffset 1s cubic-bezier(.3, .8, .3, 1); }
+  .plan { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+  .planstep { background: transparent; border: none; text-align: left; padding: 3px 0; white-space: normal; display: flex; gap: 8px; align-items: baseline; }
+  .planstep:not(:disabled):hover { color: var(--accent); }
+  .planstep:disabled { opacity: 1; cursor: default; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; transform: translateY(-1px); }
+  .lnk2 { text-align: left; padding: 4px 2px; white-space: normal; }
+  .fixbtn { font-size: 12px; padding: 5px 10px; }
+  .issue { padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; }
+  .fixsteps { padding-left: 20px; line-height: 1.5; }
+  .fixsteps li { margin-bottom: 8px; }
+  .fixsteps li.done::marker { color: var(--ok); }
+  .pw { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 4px 4px 10px; margin-top: 6px; }
+  .small { font-size: 12px; }
   @media (max-width: 600px) { .hero { flex-direction: column; text-align: center; } }
 </style>

@@ -7,8 +7,10 @@ A="$HERE/../src-tauri/gen/android/app"
 J="$A/src/main/java/fr/orhuk/coffrefort"
 test -d "$J" || { echo "Projet Android introuvable : lancer d'abord tauri android init"; exit 1; }
 cp "$HERE"/java/*.kt "$J/"
-mkdir -p "$A/src/main/res/xml"
-cp "$HERE"/res/xml/*.xml "$A/src/main/res/xml/"
+for d in xml layout drawable; do
+  mkdir -p "$A/src/main/res/$d"
+  cp "$HERE"/res/$d/*.xml "$A/src/main/res/$d/"
+done
 cp "$HERE/proguard-coffre.pro" "$A/"
 G="$A/build.gradle.kts"
 grep -q 'androidx.biometric:biometric' "$G" || sed -i 's#^\(\s*\)implementation("androidx.appcompat:appcompat:[^"]*")#&\n\1implementation("androidx.biometric:biometric:1.1.0")#' "$G"
@@ -24,4 +26,5 @@ open(m, "w").write(s[:i] + snip + "    " + s[i:])
 PY
 fi
 grep -q CoffreAutofillService "$M"
-echo "Service de saisie automatique ajouté."
+grep -q CoffreTile "$M"
+echo "Service de saisie automatique, widget et tuile ajoutés."

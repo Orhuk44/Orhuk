@@ -59,6 +59,12 @@ object L {
         "Ouvre et déverrouille Coffre-fort pour enregistrer cet identifiant" to "Open and unlock Coffre-fort to save this login",
         "Remplir : " to "Fill: ",
         "Empreinte indisponible : utilise le mot de passe" to "Fingerprint unavailable: use the password",
+        "Rechercher" to "Search",
+        "Générer" to "Generate",
+        "Verrouiller" to "Lock",
+        "Mot de passe fort copié" to "Strong password copied",
+        "Coffre verrouillé" to "Vault locked",
+        "Recherche rapide dans le coffre" to "Quick vault search",
     )
 
     fun t(s: String): String = if (fr) s else en[s] ?: s

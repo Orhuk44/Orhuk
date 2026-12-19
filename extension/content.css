@@ -27,3 +27,6 @@ input.coffre-fort-field {
   all: unset; cursor: pointer; padding: 6px 10px; border-radius: 7px; background: #1e2330; border: 1px solid #2a3040; white-space: nowrap;
 }
 #coffre-fort-save button.cf-primary { background: #6c8cff; border-color: #6c8cff; color: #fff; font-weight: 600; }
+.coffre-fort-menu button.cf-never { border-top: 1px solid #2a3040; border-radius: 0 0 7px 7px; margin-top: 2px; }
+.coffre-fort-menu button.cf-never b { font-weight: 400; color: #8b93a7; font-size: 12px; }
+#coffre-fort-save button.cf-link { background: transparent; border-color: transparent; color: #8b93a7; }

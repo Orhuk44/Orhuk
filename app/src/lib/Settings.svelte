@@ -8,6 +8,7 @@
   import RecoveryKit from "./RecoveryKit.svelte";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdate } from "./updates.js";
+  import { getAppearance, setAppearance, THEMES, ACCENTS, SIZES } from "./appearance.js";
   let updating = $state("");
   async function updateNow() {
     updating = "Recherche…";
@@ -15,12 +16,8 @@
     updating = "";
   }
 
-  let theme = $state(localStorage.getItem("theme") === "clair" ? "clair" : "sombre");
-  function setTheme() {
-    localStorage.setItem("theme", theme);
-    if (theme === "clair") document.documentElement.dataset.theme = "clair";
-    else delete document.documentElement.dataset.theme;
-  }
+  let look = $state(getAppearance());
+  const setLook = (patch) => (look = setAppearance(patch));
   let version = $state("");
   getVersion().then((v) => (version = v)).catch(() => {});
   let agent = $state(null);
@@ -70,7 +67,12 @@
     } catch (e) { notify(e, "error"); }
   }
 
-  let { onChanged } = $props();
+  let { onChanged, section = null } = $props();
+  // Ouverture directe d'une rubrique (assistant de bienvenue, centre de sécurité).
+  $effect(() => {
+    if (!s || !section) return;
+    setTimeout(() => document.getElementById(`r-${section}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  });
   let s = $state(null);
   let desktop = $state(true);
   let lockSecs = $state(300), clipSecs = $state(20);
@@ -266,7 +268,7 @@
 {#if emKit}<EmergencyKit {...emKit} onClose={() => (emKit = null)} />{/if}
 {#if s}
 <div class="stack">
-  <section class="card">
+  <section class="card" id="r-securite">
     <h3>Sécurité</h3>
     <label for="lock">Verrouillage automatique après inactivité</label>
     <select id="lock" bind:value={lockSecs} onchange={saveTimers}>
@@ -283,13 +285,26 @@
     </div>
   </section>
 
-  <section class="card">
+  <section class="card" id="r-apparence">
     <h3>Apparence</h3>
     <label for="theme">Thème (sur cet appareil)</label>
-    <select id="theme" bind:value={theme} onchange={setTheme}>
-      <option value="sombre">Sombre</option>
-      <option value="clair">Clair</option>
+    <select id="theme" value={look.theme} onchange={(e) => setLook({ theme: e.currentTarget.value })}>
+      {#each THEMES as [v, l]}<option value={v}>{l}</option>{/each}
     </select>
+    <span class="lab" id="accent-l">Couleur d'accent</span>
+    <div class="swatches" role="radiogroup" aria-labelledby="accent-l">
+      {#each ACCENTS as [c, l]}
+        <button class="sw" class:on={look.accent === c} style="--c:{c}" role="radio" aria-checked={look.accent === c} aria-label={l} title={l} onclick={() => setLook({ accent: c })}></button>
+      {/each}
+    </div>
+    <label for="tsize">Taille du texte</label>
+    <select id="tsize" value={look.textSize} onchange={(e) => setLook({ textSize: Number(e.currentTarget.value) })}>
+      {#each SIZES as [v, l]}<option value={v}>{l} ({v} %)</option>{/each}
+    </select>
+    <label class="check"><input type="checkbox" checked={look.compact} onchange={(e) => setLook({ compact: e.currentTarget.checked })} /> Mode compact (plus d'éléments à l'écran)</label>
+    <label class="check"><input type="checkbox" checked={look.motion === "reduce"} onchange={(e) => setLook({ motion: e.currentTarget.checked ? "reduce" : "auto" })} /> Réduire les animations</label>
+    <label class="check"><input type="checkbox" checked={look.logos} onchange={(e) => { setLook({ logos: e.currentTarget.checked }); if (!e.currentTarget.checked) call("favicon_clear"); }} /> Afficher les logos des sites</label>
+    <p class="muted small">Les logos sont téléchargés directement depuis chaque site (jamais via un service tiers) et gardés sur cet appareil.</p>
     <label for="langue">Langue (sur cet appareil)</label>
     <select id="langue" value={langSetting()} onchange={(e) => setLang(e.currentTarget.value)}>
       <option value="auto">Automatique</option>
@@ -317,7 +332,7 @@
   </section>
 
   {#if autofill?.supported}
-    <section class="card">
+    <section class="card" id="r-autofill">
       <h3>Remplissage automatique dans les apps</h3>
       <p class="muted">Coffre-fort propose tes identifiants dans les applications et les navigateurs du téléphone. Coffre verrouillé, il demande ton empreinte, ton code PIN ou ton mot de passe maître. Il propose aussi d'enregistrer les nouveaux identifiants.</p>
       {#if autofill.enabled}
@@ -330,7 +345,7 @@
     </section>
   {/if}
 
-  <section class="card">
+  <section class="card" id="r-kit">
     <h3>Kit d'urgence et déverrouillage rapide</h3>
     {#if status}
       <p>{status.has_recovery ? "✅ Une clé de récupération existe." : "⚠️ Aucune clé de récupération : si tu oublies ton mot de passe maître, le coffre sera perdu."}</p>
@@ -378,7 +393,7 @@
     {/if}
   </section>
 
-  <section class="card">
+  <section class="card" id="r-motdepasse">
     <h3>Mot de passe maître</h3>
     <input type="password" bind:value={cur} placeholder="Mot de passe actuel" />
     <input type="password" bind:value={np} placeholder="Nouveau (10 caractères min.)" style="margin-top:8px" />
@@ -387,7 +402,7 @@
     <button style="margin-top:10px" onclick={changePw} disabled={!cur || !np}>Changer</button>
   </section>
 
-  <section class="card">
+  <section class="card" id="r-synchro">
     <h3>Synchronisation (GitHub)</h3>
     {#if s.sync_repo}
       <p>✅ Synchronisé avec <b>{s.sync_repo}</b> / {s.sync_path}<br /><span class="muted">Dernière synchro : {fmt(s.last_sync)}</span></p>
@@ -427,7 +442,7 @@
     </details>
   </section>
 
-  <section class="card">
+  <section class="card" id="r-import">
     <h3>Import / export</h3>
     <p class="muted">Formats acceptés : fichier KeePass / KeePassXC (.kdbx), Chrome / Edge / Firefox (CSV), Bitwarden (CSV ou JSON non chiffré), KeePass (CSV ou XML), 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV générique.</p>
     <div class="row wrap">
@@ -466,8 +481,9 @@
       <ul class="muted">
         <li><b>Ctrl+Maj+Espace</b> : afficher Coffre-fort et rechercher</li>
         <li><b>Ctrl+Alt+A</b> : saisie automatique dans l'application active (identifiant, Tab, mot de passe, Entrée)</li>
+        <li><b>Clic sur l'icône</b> de la zone de notification : mini-fenêtre de recherche rapide (double-clic : fenêtre complète)</li>
       </ul>
-      <p class="muted">Dans l'application : <b>Ctrl+F</b> rechercher, <b>Ctrl+N</b> nouvelle entrée, <b>Ctrl+L</b> verrouiller, <b>Ctrl+G</b> générateur, <b>Ctrl+,</b> réglages, <b>Échap</b> fermer le panneau ; sur une entrée ouverte, <b>Ctrl+B</b> copie l'identifiant, <b>Ctrl+C</b> (sans texte sélectionné) le mot de passe, <b>Ctrl+T</b> le code 2FA, <b>Ctrl+E</b> modifie.</p>
+      <p class="muted">Dans l'application : <b>Ctrl+K</b> palette de commandes (chercher, copier, ouvrir sans la souris), <b>Ctrl+A</b> tout sélectionner, <b>Suppr</b> mettre à la corbeille, <b>flèches</b> pour parcourir, <b>Espace</b> pour sélectionner, <b>Ctrl+F</b> rechercher, <b>Ctrl+N</b> nouvelle entrée, <b>Ctrl+L</b> verrouiller, <b>Ctrl+G</b> générateur, <b>Ctrl+,</b> réglages, <b>Échap</b> fermer le panneau ; sur une entrée ouverte, <b>Ctrl+B</b> copie l'identifiant, <b>Ctrl+C</b> (sans texte sélectionné) le mot de passe, <b>Ctrl+T</b> le code 2FA, <b>Ctrl+E</b> modifie.</p>
       {#if agent?.supported}
         <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" checked={agent.enabled} onchange={toggleAgent} /> Agent SSH : utiliser les clés SSH du coffre avec ssh et git</label>
         <p class="muted small">{agent.enabled ? `${agent.keys} clé(s) disponible(s) quand le coffre est déverrouillé. ` : ""}Remplace l'agent OpenSSH de Windows : arrête d'abord le service « OpenSSH Authentication Agent ». Une notification s'affiche à chaque utilisation d'une clé.</p>
@@ -477,7 +493,7 @@
   {/if}
 
   {#if desktop && bridge}
-    <section class="card">
+    <section class="card" id="r-extension">
       <h3>Extension navigateur</h3>
       <p class="muted">Installe l'extension (dossier <span class="mono">extension</span> du projet), puis colle ce jeton dans ses options. Elle ne fonctionne que si le coffre est déverrouillé.</p>
       {#if bridge.token}
@@ -504,4 +520,10 @@
   .qr :global(svg) { display: block; width: 220px; height: 220px; }
   .wrap { flex-wrap: wrap; }
   p { line-height: 1.5; }
+  .lab { display: block; color: var(--muted); font-size: 12px; margin: 12px 0 5px; }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .sw { width: 30px; height: 30px; border-radius: 50%; padding: 0; background: var(--c); border: 2px solid transparent; }
+  .sw.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg2) inset; }
+  .check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 14px; margin-top: 12px; }
+  .check input { width: auto; }
 </style>

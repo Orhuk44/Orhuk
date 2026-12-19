@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget Coffre-fort (copié dans le projet Android par install.sh). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/coffre_widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="8dp">
+
+    <TextView
+        android:id="@+id/cw_title"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:paddingStart="6dp"
+        android:paddingEnd="8dp"
+        android:text="🛡️"
+        android:textSize="22sp"
+        android:contentDescription="Coffre-fort" />
+
+    <TextView
+        android:id="@+id/cw_search"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:background="@drawable/coffre_widget_btn"
+        android:gravity="center_vertical"
+        android:paddingStart="14dp"
+        android:text="🔍  Rechercher"
+        android:textColor="#E6E9F0"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/cw_generate"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/coffre_widget_btn"
+        android:gravity="center"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:text="🎲  Générer"
+        android:textColor="#E6E9F0"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/cw_lock"
+        android:layout_width="44dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/coffre_widget_btn"
+        android:gravity="center"
+        android:text="🔒"
+        android:textSize="16sp" />
+</LinearLayout>

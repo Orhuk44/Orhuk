@@ -5,6 +5,7 @@
 // l'utilisateur (champs de saisie) ne sont jamais modifiées.
 
 import * as dialog from "@tauri-apps/plugin-dialog";
+import { EN_UX, PATTERNS_UX } from "./i18n-ux.js";
 
 const KEY = "langue";
 
@@ -537,6 +538,8 @@ const EN = {
 };
 
 // Textes avec une partie variable : [expression, remplacement].
+Object.assign(EN, EN_UX);
+
 const PATTERNS = [
   [/^créée? le (.+)$/, "created on $1"],
   [/^Créé le (.+) · modifié le (.+)$/, "Created on $1 · modified on $2"],
@@ -590,6 +593,7 @@ const PATTERNS = [
   [/^le site (.+) ne peut pas utiliser une clé de (.+)$/, "the site $1 cannot use a passkey from $2"],
   [/^Score : (.*)$/, "Score: $1"],
 ];
+PATTERNS.unshift(...PATTERNS_UX);
 
 export function tr(s) {
   if (lang() !== "en" || typeof s !== "string") return s;

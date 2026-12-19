@@ -1,11 +1,16 @@
 import { mount } from "svelte";
 import "./app.css";
 import App from "./App.svelte";
+import Mini from "./lib/Mini.svelte";
 import { startTranslator } from "./lib/i18n.js";
+import { applyAppearance } from "./lib/appearance.js";
 
-// Thème choisi sur cet appareil (sombre par défaut), appliqué avant le premier affichage.
-if (localStorage.getItem("theme") === "clair") document.documentElement.dataset.theme = "clair";
+// Apparence choisie sur cet appareil (sombre par défaut), appliquée avant le premier affichage.
+applyAppearance();
 
-const app = mount(App, { target: document.getElementById("app") });
+// La mini-fenêtre de la zone de notification charge la même page avec #mini.
+const isMini = location.hash === "#mini";
+if (isMini) document.documentElement.classList.add("mini");
+const app = mount(isMini ? Mini : App, { target: document.getElementById("app") });
 startTranslator();
 export default app;

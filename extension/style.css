@@ -1,16 +1,46 @@
-body { width: 340px; margin: 0; background: #0f1115; color: #e6e9f0; font: 13px "Segoe UI", system-ui, sans-serif; }
-header { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #2a3040; }
-header img { width: 20px; height: 20px; }
-main { padding: 8px; max-height: 360px; overflow-y: auto; }
-footer { padding: 8px 12px; border-top: 1px solid #2a3040; }
+body { width: 360px; margin: 0; background: #0f1115; color: #e6e9f0; font: 13px "Segoe UI", system-ui, sans-serif; }
+header { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #2a3040; }
+header img { width: 22px; height: 22px; }
+main { padding: 6px 8px 8px; max-height: 380px; min-height: 120px; overflow-y: auto; }
+footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid #2a3040; }
 a { color: #6c8cff; }
 .muted { color: #8b93a7; }
+.small { font-size: 11px; }
 .error { color: #ff5d6c; }
-.item { display: flex; gap: 6px; align-items: center; padding: 8px; border-radius: 8px; }
+.msg { padding: 10px 8px; line-height: 1.45; margin: 0; }
+.item { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 9px; }
 .item:hover { background: #161a22; }
+.item b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-button { background: #1e2330; color: inherit; border: 1px solid #2a3040; border-radius: 7px; padding: 6px 10px; cursor: pointer; font: inherit; }
+.acts { display: flex; gap: 2px; opacity: .6; }
+.item:hover .acts { opacity: 1; }
+.av { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-weight: 700; flex: none; }
+.av.glyph { background: #1e2330; font-size: 16px; }
+button { background: #1e2330; color: inherit; border: 1px solid #2a3040; border-radius: 7px; padding: 6px 10px; cursor: pointer; font: inherit; transition: background-color .15s, border-color .15s; }
+button:hover { border-color: #6c8cff; }
+button.icon { padding: 4px 6px; background: transparent; border-color: transparent; }
+button.icon:hover { background: #1e2330; }
 button.primary { background: #6c8cff; border-color: #6c8cff; color: #fff; font-weight: 600; }
+button.ok { border-color: #3ecf8e; color: #3ecf8e; }
+button.primary.ok { background: #3ecf8e; color: #fff; }
+button.link { background: transparent; border: none; color: #6c8cff; padding: 2px 4px; }
+button:focus-visible, input:focus-visible { outline: 2px solid #6c8cff; outline-offset: 1px; }
 input { width: 100%; box-sizing: border-box; background: #0f1115; color: inherit; border: 1px solid #2a3040; border-radius: 7px; padding: 8px; }
-.section { padding: 12px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+.section { padding: 10px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; word-break: break-all; }
+.pill { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid #2a3040; white-space: nowrap; }
+.pill.ok { color: #3ecf8e; border-color: #3ecf8e55; }
+.pill.warn { color: #ffb547; border-color: #ffb54755; }
+.searchbox { padding: 8px 12px 0; }
+.searchbox input { border-radius: 99px; padding: 8px 14px; }
+.tabs { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid #2a3040; }
+.tabs button { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px; color: #8b93a7; }
+.tabs button.on { color: #e6e9f0; border-bottom-color: #6c8cff; }
+.banner { display: flex; gap: 6px; align-items: center; margin: 6px 4px; padding: 8px 10px; border: 1px solid #ffb54755; border-radius: 8px; color: #ffb547; }
+.gen { padding: 8px 6px; display: flex; flex-direction: column; gap: 10px; }
+.genout { background: #161a22; border: 1px solid #2a3040; border-radius: 8px; padding: 12px; font-size: 14px; min-height: 22px; user-select: all; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row.end { justify-content: flex-end; }
+.row input[type="checkbox"] { width: auto; }
+.row input[type="range"] { flex: 1; padding: 0; }
