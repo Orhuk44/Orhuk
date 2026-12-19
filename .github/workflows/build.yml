@@ -156,7 +156,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           # Un APK signé avec une clé temporaire n'est pas publié dans la Release.
-          name: ${{ env.TEMP_KEY == '1' && 'temporaire-android' || '***' }}
+          name: ${{ env.TEMP_KEY == '1' && 'temporaire-android' || 'coffre-fort-android' }}
           path: out/Coffre-fort.apk
 
   extension:
