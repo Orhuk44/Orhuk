@@ -3,6 +3,7 @@
   import { ask } from "@tauri-apps/plugin-dialog";
   import { call, copy, copyText, notify } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
+  import ShareDialog from "./ShareDialog.svelte";
   import { KINDS, IDENTITY_FIELDS, avatarColor, initial } from "./kinds.js";
 
   let { id, trashed = false, onEdit, onDeleted, onBack, onOpen } = $props();
@@ -10,6 +11,7 @@
   let reveal = $state(false);
   let showHistory = $state(false);
   let code = $state(null);
+  let sharing = $state(false);
 
   onMount(() => {
     call("get_entry", { id }).then((e) => (entry = e)).catch((e) => notify(e, "error"));
@@ -106,6 +108,7 @@
           <button class="primary" onclick={onOpen}>↗ Ouvrir{entry.kind === "login" ? " et remplir" : ""}</button>
         {/if}
         <button onclick={onEdit}>Modifier</button>
+        <button onclick={() => (sharing = true)}>🔗 Partager</button>
         <button class="danger" onclick={del}>🗑️ Corbeille</button>
       {/if}
     </div>
@@ -228,6 +231,10 @@
       {/if}
     {/if}
   </div>
+{/if}
+
+{#if sharing && entry}
+  <ShareDialog {entry} onClose={() => (sharing = false)} />
 {/if}
 
 <style>

@@ -504,6 +504,7 @@ pub struct PublicSettings {
     pub sync_repo: Option<String>,
     pub sync_path: Option<String>,
     pub last_sync: i64,
+    pub hibp_key_set: bool,
 }
 
 fn public(s: &Settings) -> PublicSettings {
@@ -514,8 +515,149 @@ fn public(s: &Settings) -> PublicSettings {
         sync_repo: s.sync.as_ref().map(|x| x.repo.clone()),
         sync_path: s.sync.as_ref().map(|x| x.path.clone()),
         last_sync: s.sync.as_ref().map(|x| x.last_sync).unwrap_or(0),
+        hibp_key_set: s.hibp_api_key.is_some(),
     }
 }
+
+#[tauri::command]
+pub fn set_hibp_key(state: State<AppState>, key: String) -> R<PublicSettings> {
+    let key = key.trim().to_string();
+    if !key.is_empty() && (key.len() > 64 || !key.chars().all(|c| c.is_ascii_alphanumeric())) {
+        return Err("Clé API invalide".into());
+    }
+    state.0.mutate(|v| {
+        v.data.settings.hibp_api_key = if key.is_empty() { None } else { Some(key) };
+        v.data.settings_modified = now_ms();
+        Ok(public(&v.data.settings))
+    })
+}
+
+#[derive(Serialize)]
+pub struct EmailBreach {
+    pub name: String,
+    pub title: String,
+    pub date: String,
+    pub data: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct EmailReport {
+    pub email: String,
+    pub breaches: Vec<EmailBreach>,
+}
+
+/// Adresses e-mail du coffre (identifiants et identités), sans doublon.
+fn vault_emails(v: &UnlockedVault) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for x in v.data.active() {
+        let mut cands = vec![x.username.clone()];
+        if let Some(i) = &x.identity {
+            cands.push(i.email.clone());
+        }
+        for c in cands {
+            let c = c.trim().to_lowercase();
+            let ok = c.len() <= 254
+                && c.split_once('@').map(|(a, d)| !a.is_empty() && d.contains('.') && !d.starts_with('.')).unwrap_or(false)
+                && !c.contains(char::is_whitespace);
+            if ok && !out.contains(&c) {
+                out.push(c);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Interroge Have I Been Pwned pour chaque adresse e-mail du coffre
+/// (clé API personnelle requise ; les adresses sont envoyées à HIBP).
+#[tauri::command]
+pub async fn check_email_breaches(state: State<'_, AppState>) -> R<Vec<EmailReport>> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Api {
+        name: String,
+        title: String,
+        breach_date: String,
+        #[serde(default)]
+        data_classes: Vec<String>,
+    }
+    let (key, emails) = state.0.with_vault(|v| {
+        let key = v.data.settings.hibp_api_key.clone().ok_or("Ajoutez d'abord une clé API Have I Been Pwned dans les paramètres")?;
+        Ok((key, vault_emails(v)))
+    })?;
+    let client = reqwest::Client::builder()
+        .user_agent("coffre-fort-gestionnaire")
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(e)?;
+    let mut out = Vec::new();
+    for (i, email) in emails.iter().enumerate() {
+        if i > 0 {
+            // Offre de base : 10 requêtes par minute.
+            tokio_sleep(6_500).await;
+        }
+        let mut attempt = 0;
+        loop {
+            let resp = client
+                .get(format!("https://haveibeenpwned.com/api/v3/breachedaccount/{}", url_encode(email)))
+                .query(&[("truncateResponse", "false")])
+                .header("hibp-api-key", &key)
+                .send()
+                .await
+                .map_err(|err| format!("Have I Been Pwned injoignable : {err}"))?;
+            match resp.status().as_u16() {
+                200 => {
+                    let list: Vec<Api> = resp.json().await.map_err(e)?;
+                    out.push(EmailReport {
+                        email: email.clone(),
+                        breaches: list
+                            .into_iter()
+                            .map(|b| EmailBreach { name: b.name, title: b.title, date: b.breach_date, data: b.data_classes })
+                            .collect(),
+                    });
+                    break;
+                }
+                404 => {
+                    out.push(EmailReport { email: email.clone(), breaches: vec![] });
+                    break;
+                }
+                401 => return Err("Clé API Have I Been Pwned refusée".into()),
+                429 if attempt < 3 => {
+                    let wait = resp
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|h| h.to_str().ok())
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .unwrap_or(7);
+                    attempt += 1;
+                    tokio_sleep(wait.min(60) * 1000 + 500).await;
+                }
+                code => return Err(format!("Have I Been Pwned a répondu {code}")),
+            }
+        }
+    }
+    Ok(out)
+}
+
+async fn tokio_sleep(ms: u64) {
+    let (tx, rx) = tauri::async_runtime::channel::<()>(1);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        let _ = tx.blocking_send(());
+    });
+    let mut rx = rx;
+    let _ = rx.recv().await;
+}
+
+fn url_encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 
 #[tauri::command]
 pub fn get_settings(state: State<AppState>) -> R<PublicSettings> {
@@ -782,4 +924,11 @@ pub fn vault_remove(state: State<AppState>, id: String) -> R<()> {
         s.save_index(&idx)?;
     }
     Ok(())
+}
+
+/// Ouvre la page de la dernière version publiée dans le navigateur.
+#[tauri::command]
+pub fn open_releases(app: AppHandle) -> R<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url("https://github.com/Orhuk44/Orhuk/releases/latest", None::<&str>).map_err(e)
 }

@@ -6,6 +6,7 @@ mod winsys;
 #[cfg(desktop)]
 mod bridge;
 mod state;
+mod share;
 mod sync;
 
 use state::AppState;
@@ -59,6 +60,10 @@ pub fn run() {
             commands::delete_forever,
             commands::empty_trash,
             commands::check_breaches,
+            commands::check_email_breaches,
+            commands::set_hibp_key,
+            share::share_entry,
+            commands::open_releases,
             commands::totp_code,
             commands::copy_field,
             commands::copy_text,

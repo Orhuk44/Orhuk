@@ -312,11 +312,14 @@ pub struct Settings {
     pub unlock_totp_secret: Option<String>,
     #[serde(default)]
     pub sync: Option<SyncSettings>,
+    /// Clé API Have I Been Pwned (facultative) pour surveiller les adresses e-mail.
+    #[serde(default)]
+    pub hibp_api_key: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { auto_lock_secs: 300, clipboard_clear_secs: 20, unlock_totp_secret: None, sync: None }
+        Settings { auto_lock_secs: 300, clipboard_clear_secs: 20, unlock_totp_secret: None, sync: None, hibp_api_key: None }
     }
 }
 

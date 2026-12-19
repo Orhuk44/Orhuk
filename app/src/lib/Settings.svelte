@@ -5,6 +5,24 @@
   import { call, notify, copyText } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
   import RecoveryKit from "./RecoveryKit.svelte";
+  import { getVersion } from "@tauri-apps/api/app";
+
+  let theme = $state(localStorage.getItem("theme") === "clair" ? "clair" : "sombre");
+  function setTheme() {
+    localStorage.setItem("theme", theme);
+    if (theme === "clair") document.documentElement.dataset.theme = "clair";
+    else delete document.documentElement.dataset.theme;
+  }
+  let version = $state("");
+  getVersion().then((v) => (version = v)).catch(() => {});
+  let hibpKey = $state("");
+  async function saveHibp() {
+    try {
+      s = await call("set_hibp_key", { key: hibpKey });
+      hibpKey = "";
+      notify(s.hibp_key_set ? "Clé API enregistrée (chiffrée dans le coffre)" : "Clé API retirée");
+    } catch (e) { notify(e, "error"); }
+  }
 
   let { onChanged } = $props();
   let s = $state(null);
@@ -160,6 +178,20 @@
     <select id="clip" bind:value={clipSecs} onchange={saveTimers}>
       {#each [[10, "10 s"], [20, "20 s"], [30, "30 s"], [60, "1 min"], [0, "Jamais"]] as [v, l]}<option value={v}>{l}</option>{/each}
     </select>
+    <label for="hibp">Clé API Have I Been Pwned (surveillance des adresses e-mail, facultatif)</label>
+    <div class="row">
+      <input id="hibp" class="grow" type="password" autocomplete="off" bind:value={hibpKey} placeholder={s.hibp_key_set ? "Clé enregistrée — laisser vide puis Enregistrer pour la retirer" : "Clé obtenue sur haveibeenpwned.com/API/Key"} />
+      <button onclick={saveHibp}>Enregistrer</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h3>Apparence</h3>
+    <label for="theme">Thème (sur cet appareil)</label>
+    <select id="theme" bind:value={theme} onchange={setTheme}>
+      <option value="sombre">Sombre</option>
+      <option value="clair">Clair</option>
+    </select>
   </section>
 
   <section class="card">
@@ -255,6 +287,7 @@
         <li><b>Ctrl+Maj+Espace</b> : afficher Coffre-fort et rechercher</li>
         <li><b>Ctrl+Alt+A</b> : saisie automatique dans l'application active (identifiant, Tab, mot de passe, Entrée)</li>
       </ul>
+      <p class="muted">Dans l'application : <b>Ctrl+F</b> rechercher, <b>Ctrl+N</b> nouvelle entrée, <b>Ctrl+L</b> verrouiller, <b>Ctrl+G</b> générateur, <b>Ctrl+,</b> réglages, <b>Échap</b> fermer le panneau ; sur une entrée ouverte, <b>Ctrl+B</b> copie l'identifiant, <b>Ctrl+C</b> (sans texte sélectionné) le mot de passe, <b>Ctrl+T</b> le code 2FA, <b>Ctrl+E</b> modifie.</p>
       <p class="muted">Le coffre se verrouille aussi quand Windows se verrouille ou sort de veille. Mode portable (clé USB) : place un fichier <span class="mono">portable.txt</span> à côté de l'exe, le coffre sera rangé dans un dossier <span class="mono">donnees</span> à côté.</p>
     </section>
   {/if}
@@ -269,6 +302,11 @@
       <button style="margin-top:10px" onclick={newToken}>{bridge.token ? "Régénérer le jeton" : "Créer un jeton d'appairage"}</button>
     </section>
   {/if}
+  <section class="card">
+    <h3>À propos</h3>
+    <p class="muted">Coffre-fort version <b>{version}</b>. Les nouvelles versions sont publiées sur la page « Releases » du dépôt (privé, connexion GitHub nécessaire) : télécharge le nouvel installeur et lance-le, ton coffre est conservé.</p>
+    <button onclick={() => call("open_releases")}>Voir la dernière version</button>
+  </section>
 </div>
 {/if}
 

@@ -14,7 +14,15 @@
     checking = true; breachErr = "";
     try { breaches = await call("check_breaches"); } catch (e) { breachErr = e; } finally { checking = false; }
   }
-  onMount(async () => (r = await call("run_audit")));
+  let emails = $state(null), checkingMail = $state(false), mailErr = $state(""), keySet = $state(false);
+  async function checkEmails() {
+    checkingMail = true; mailErr = "";
+    try { emails = await call("check_email_breaches"); } catch (e) { mailErr = e; } finally { checkingMail = false; }
+  }
+  onMount(async () => {
+    r = await call("run_audit");
+    try { keySet = (await call("get_settings")).hibp_key_set; } catch {}
+  });
 
   const color = (s) => (s >= 80 ? "var(--ok)" : s >= 50 ? "var(--warn)" : "var(--danger)");
   const verdict = (s) => (s >= 90 ? "Excellent" : s >= 75 ? "Bon" : s >= 50 ? "Moyen" : "À améliorer");
@@ -83,6 +91,31 @@
     {/if}
   </div>
 
+  <h3>Adresses e-mail piratées</h3>
+  <div class="card breach">
+    {#if !keySet}
+      <p class="muted">Vérifie si les adresses e-mail de ton coffre apparaissent dans des fuites de sites. Have I Been Pwned exige pour cela une clé API personnelle (payante, environ 4 € par mois) : ajoute-la dans Réglages › Sécurité.</p>
+    {:else}
+      <p class="muted">Les adresses e-mail de tes identifiants et identités sont envoyées à Have I Been Pwned (pas les mots de passe). Compte environ 7 secondes par adresse.</p>
+      <button class="primary" onclick={checkEmails} disabled={checkingMail}>{checkingMail ? "Vérification…" : "Vérifier mes adresses e-mail"}</button>
+    {/if}
+    {#if mailErr}<div class="error">{mailErr}</div>{/if}
+    {#if emails}
+      {#if emails.length === 0}<p class="muted">Aucune adresse e-mail trouvée dans le coffre.</p>{/if}
+      {#each emails as m}
+        <div class="mail">
+          <div class="row"><b class="grow">{m.email}</b>
+            {#if m.breaches.length}<span class="tag" style="color:var(--danger)">{m.breaches.length} fuite{m.breaches.length > 1 ? "s" : ""}</span>
+            {:else}<span class="tag" style="color:var(--ok)">aucune fuite</span>{/if}
+          </div>
+          {#each m.breaches as b}
+            <div class="small muted">• {b.title} ({b.date.slice(0, 4)}) : {b.data.join(", ")}</div>
+          {/each}
+        </div>
+      {/each}
+    {/if}
+  </div>
+
   <h3>À corriger</h3>
   {#each shown as i}
     <button class="issue" onclick={() => onOpen(i.id)}>
@@ -97,6 +130,7 @@
 {/if}
 
 <style>
+  .mail { border-top: 1px solid var(--line); padding: 8px 0; }
   .hero { display: flex; gap: 24px; align-items: center; max-width: 820px; margin-bottom: 14px; }
   .verdict { font-size: 22px; font-weight: 700; }
   .hero p { line-height: 1.5; }

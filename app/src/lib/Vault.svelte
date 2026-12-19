@@ -137,11 +137,34 @@
   }
 
   function onKey(e) {
+    if (autotype) return;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === "l") { e.preventDefault(); lock(); }
-    if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); view = "entries"; editing = { kind: filter.kind in KINDS ? filter.kind : "login" }; }
-    if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); view = "entries"; searchEl?.focus(); }
-    if (e.key === "Escape") { if (editing) editing = null; else selected = null; newMenu = false; }
+    const k = e.key.toLowerCase();
+    const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+    if (mod && k === "l") { e.preventDefault(); lock(); return; }
+    if (mod && k === "n") { e.preventDefault(); view = "entries"; selected = null; editing = { kind: filter.kind in KINDS ? filter.kind : "login" }; return; }
+    if (mod && k === "f") { e.preventDefault(); view = "entries"; searchEl?.focus(); searchEl?.select(); return; }
+    if (mod && k === "g") { e.preventDefault(); view = "generator"; return; }
+    if (mod && e.key === ",") { e.preventDefault(); view = "settings"; return; }
+    if (e.key === "Escape") { if (editing) editing = null; else selected = null; newMenu = false; return; }
+    if (view !== "entries" || editing) return;
+    // Raccourcis sur l'entrée ouverte.
+    if (selected && mod && filter.kind !== "trash") {
+      if (k === "b") { e.preventDefault(); copy(selected, "username", "Identifiant"); return; }
+      if (k === "t") { e.preventDefault(); copy(selected, "totp", "Code 2FA"); return; }
+      if (k === "e") { e.preventDefault(); editing = { id: selected }; return; }
+      if (k === "c" && !inField && !window.getSelection()?.toString()) { e.preventDefault(); copy(selected, "password", "Mot de passe"); return; }
+    }
+    // Flèches : parcourir la liste (aussi depuis la recherche).
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && (!inField || document.activeElement === searchEl)) {
+      const ids = list.entries.map((x) => x.id);
+      if (!ids.length) return;
+      e.preventDefault();
+      const i = ids.indexOf(selected);
+      const n = i < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+      selected = ids[n];
+      document.querySelector(`[data-id="${ids[n]}"]`)?.scrollIntoView({ block: "nearest" });
+    }
   }
 
   // Arborescence des dossiers : profondeur = nombre de « / ».
@@ -260,7 +283,7 @@
       {:else if layout === "tiles"}
         <div class="tiles">
           {#each list.entries as e (e.id)}
-            <div class="tile" class:on={selected === e.id} role="button" tabindex="0"
+            <div class="tile" data-id={e.id} class:on={selected === e.id} role="button" tabindex="0"
               onclick={() => { selected = e.id; editing = null; }}
               onkeydown={(k) => k.key === "Enter" && (selected = e.id)}>
               <div class="avatar" style="background:{avatarColor(e.title)}">{initial(e.title)}</div>
@@ -281,7 +304,7 @@
       {:else}
         <div class="rows">
           {#each list.entries as e (e.id)}
-            <div class="rowitem" class:on={selected === e.id} role="button" tabindex="0"
+            <div class="rowitem" data-id={e.id} class:on={selected === e.id} role="button" tabindex="0"
               onclick={() => { selected = e.id; editing = null; }}
               onkeydown={(k) => k.key === "Enter" && (selected = e.id)}>
               <div class="avatar sm" style="background:{avatarColor(e.title)}">{initial(e.title)}</div>
@@ -359,8 +382,6 @@
 {/if}
 
 <style>
-  .modal-bg { position: fixed; inset: 0; background: #000a; display: grid; place-items: center; z-index: 50; }
-  .modal { width: min(460px, 92vw); }
   .pick { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 4px; background: var(--bg); }
   .hint { padding: 0 22px; margin: 0; font-size: 12px; }
   .layout { display: grid; grid-template-columns: 232px 1fr auto; height: 100%; }

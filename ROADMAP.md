@@ -31,10 +31,10 @@ Légende : ✅ fait · 🚧 en cours · ⬜ à faire · 🔑 demande un service 
 - ✅ Pièces jointes chiffrées (5 Mo par fichier, 20 Mo par entrée)
 - ✅ Rappels de changement de mot de passe par entrée (expiration)
 
-## 0.7 Sécurité avancée
-- ⬜ Partage ponctuel sécurisé d'une entrée (lien chiffré à usage unique)
+## 0.7 Sécurité avancée ✅
+- ✅ Partage ponctuel sécurisé d'une entrée : fichier HTML chiffré (AES-256-GCM) + phrase secrète transmise à part, sans serveur
 - ⬜ Accès d'urgence (une personne de confiance peut demander l'accès après un délai)
-- ⬜ 🔑 Surveillance des fuites pour les adresses e-mail (clé API Have I Been Pwned payante)
+- ✅ 🔑 Surveillance des fuites pour les adresses e-mail (avec ta clé API Have I Been Pwned)
 - ⬜ Passkeys : stockage et utilisation (WebAuthn) — gros chantier, dépend du navigateur
 
 ## 1.0
