@@ -65,14 +65,14 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
   async function removeAttachment(a) {
-    if (!(await ask(`Supprimer la pièce jointe « ${a.name} » ?`, { title: "Confirmer", kind: "warning" }))) return;
+    if (!(await ask(`Supprimer la pièce jointe « ${a.name} » ?`, { title: "Confirmer", kind: "warning", okLabel: "Supprimer", cancelLabel: "Annuler" }))) return;
     await call("attachment_remove", { id, att: a.id });
     entry = await call("get_entry", { id });
   }
   // Versions
   let showVersions = $state(false);
   async function restoreVersion(i) {
-    if (!(await ask("Revenir à cette version ? La version actuelle restera dans l'historique.", { title: "Restaurer", kind: "info" }))) return;
+    if (!(await ask("Revenir à cette version ? La version actuelle restera dans l'historique.", { title: "Restaurer", kind: "info", okLabel: "Restaurer", cancelLabel: "Annuler" }))) return;
     await call("restore_version", { id, index: i });
     entry = await call("get_entry", { id });
     notify("Version restaurée");

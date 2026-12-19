@@ -54,7 +54,7 @@
   .sw { position: relative; }
   .cur { width: 100%; display: flex; justify-content: space-between; background: var(--bg3); }
   .compact .cur { background: transparent; border-color: var(--line); }
-  .menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 4px; z-index: 30; box-shadow: 0 10px 30px #0009; min-width: 220px; }
+  .menu { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 4px; z-index: 30; box-shadow: 0 10px 30px #0009; }
   .menu > button { display: block; width: 100%; text-align: left; border: none; background: transparent; padding: 8px 10px; white-space: pre; }
   .menu > button:hover, .menu > button.on { background: var(--bg3); }
 </style>

@@ -395,7 +395,9 @@ pub fn copy_and_clear(app: &AppHandle, state: &AppState, text: String) -> R<u32>
         .as_ref()
         .map(|v| v.data.settings.clipboard_clear_secs)
         .unwrap_or(20);
-    app.clipboard().write_text(text.clone()).map_err(e)?;
+    if !crate::winsys::copy_secret(&text) {
+        app.clipboard().write_text(text.clone()).map_err(e)?;
+    }
     let gen = state.0.clipboard_gen.fetch_add(1, Ordering::SeqCst) + 1;
     if secs > 0 {
         let app = app.clone();

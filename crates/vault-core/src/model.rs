@@ -520,11 +520,16 @@ impl VaultData {
     /// Entrées dont une URL correspond au domaine donné (ou à un parent).
     pub fn for_domain(&self, host: &str) -> Vec<&Entry> {
         let host = host.trim_start_matches("www.").to_lowercase();
+        if host.is_empty() {
+            return Vec::new();
+        }
+        // Le sens « l'entrée est un sous-domaine de la page » exige un nom à au moins deux niveaux.
+        let parent_ok = host.contains('.');
         self.active()
             .filter(|e| {
                 e.domains()
                     .iter()
-                    .any(|d| host == *d || host.ends_with(&format!(".{d}")) || d.ends_with(&format!(".{host}")))
+                    .any(|d| host == *d || host.ends_with(&format!(".{d}")) || (parent_ok && d.ends_with(&format!(".{host}"))))
             })
             .collect()
     }
@@ -543,6 +548,24 @@ mod tests {
             tags: vec!["Perso".into(), " perso ".into(), "web".into()],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn domain_matching() {
+        let mut v = VaultData::default();
+        v.add(login("G", "a", "https://accounts.google.com/login"));
+        v.add(login("B", "b", "https://www.banque.fr"));
+        let t = v.add(login("T", "c", "https://trash.fr")).id;
+        v.trash(t);
+        assert_eq!(v.for_domain_strict("banque.fr").len(), 1);
+        assert_eq!(v.for_domain_strict("mail.banque.fr").len(), 1);
+        assert_eq!(v.for_domain_strict("banque.fr.evil.com").len(), 0);
+        assert_eq!(v.for_domain_strict("evilbanque.fr").len(), 0);
+        assert_eq!(v.for_domain_strict("google.com").len(), 0);
+        assert_eq!(v.for_domain("google.com").len(), 1);
+        assert_eq!(v.for_domain("com").len(), 0);
+        assert_eq!(v.for_domain("").len(), 0);
+        assert_eq!(v.for_domain("trash.fr").len(), 0);
     }
 
     #[test]

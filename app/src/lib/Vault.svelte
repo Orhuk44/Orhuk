@@ -48,7 +48,7 @@
         r = await call("sync_now", {});
       } catch (e) {
         if (String(e).includes("autre mot de passe")) {
-          const p = window.prompt("Mot de passe maître du coffre en ligne :");
+          const p = await askPassword();
           if (!p) throw e;
           r = await call("sync_now", { password: p });
         } else throw e;
@@ -63,6 +63,16 @@
     } finally {
       syncing = false;
     }
+  }
+
+  // Demande du mot de passe du coffre en ligne (changé sur un autre appareil).
+  let pwAsk = $state(null); // { value, resolve }
+  function askPassword() {
+    return new Promise((resolve) => (pwAsk = { value: "", resolve }));
+  }
+  function answerPassword(v) {
+    pwAsk?.resolve(v);
+    pwAsk = null;
   }
 
   async function changed() {
@@ -360,6 +370,21 @@
   {/if}
 </div>
 
+{#if pwAsk}
+  <div class="modal-bg" role="presentation">
+    <form class="modal card" onsubmit={(e) => { e.preventDefault(); answerPassword(pwAsk.value); }}>
+      <h3>Mot de passe du coffre en ligne</h3>
+      <p class="muted">Le mot de passe maître a été changé sur un autre appareil. Saisis le nouveau pour synchroniser.</p>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input type="password" bind:value={pwAsk.value} autofocus />
+      <div class="row" style="justify-content:flex-end;margin-top:14px">
+        <button type="button" class="ghost" onclick={() => answerPassword(null)}>Annuler</button>
+        <button class="primary">Synchroniser</button>
+      </div>
+    </form>
+  </div>
+{/if}
+
 {#if autotype}
   <div class="modal-bg" role="presentation" onclick={() => (autotype = null)}>
     <div class="modal card" role="dialog" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (autotype = null)}>
@@ -385,7 +410,7 @@
   .pick { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; margin-bottom: 4px; background: var(--bg); }
   .hint { padding: 0 22px; margin: 0; font-size: 12px; }
   .layout { display: grid; grid-template-columns: 232px 1fr auto; height: 100%; }
-  .side { background: var(--bg2); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
+  .side { background: var(--bg2); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; overflow-x: hidden; }
   .brand { font-weight: 700; font-size: 17px; padding: 4px 10px 16px; display: flex; gap: 8px; align-items: center; }
   .side h3 { margin: 18px 12px 6px; font-size: 11px; }
   .nav { background: transparent; border: none; text-align: left; display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; color: var(--text); border-radius: 8px; }

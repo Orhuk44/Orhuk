@@ -67,6 +67,71 @@ mod imp {
         send(&[key(vk, 0, 0), key(vk, 0, KEYEVENTF_KEYUP)]);
     }
 
+    /// Copie un secret dans le presse-papier en demandant à Windows de ne pas le
+    /// garder dans l'historique (Win+V) ni l'envoyer au presse-papier cloud.
+    pub fn copy_secret(text: &str) -> bool {
+        use windows_sys::Win32::Foundation::GlobalFree;
+        use windows_sys::Win32::System::DataExchange::{
+            CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+        };
+        use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+        const CF_UNICODETEXT: u32 = 13;
+
+        unsafe fn put(format: u32, bytes: &[u8]) -> bool {
+            let h = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1));
+            if h.is_null() {
+                return false;
+            }
+            let p = GlobalLock(h) as *mut u8;
+            if p.is_null() {
+                GlobalFree(h);
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+            GlobalUnlock(h);
+            if SetClipboardData(format, h as _).is_null() {
+                GlobalFree(h);
+                return false;
+            }
+            true
+        }
+        fn wide(s: &str) -> Vec<u16> {
+            s.encode_utf16().chain(std::iter::once(0)).collect()
+        }
+
+        unsafe {
+            let mut opened = false;
+            for _ in 0..10 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 {
+                    opened = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            if !opened {
+                return false;
+            }
+            EmptyClipboard();
+            let utf16: Vec<u8> = wide(text).iter().flat_map(|c| c.to_le_bytes()).collect();
+            let ok = put(CF_UNICODETEXT, &utf16);
+            let zero = 0u32.to_le_bytes();
+            let f = RegisterClipboardFormatW(wide("ExcludeClipboardContentFromMonitorProcessing").as_ptr());
+            if f != 0 {
+                put(f, &zero);
+            }
+            let f = RegisterClipboardFormatW(wide("CanIncludeInClipboardHistory").as_ptr());
+            if f != 0 {
+                put(f, &zero);
+            }
+            let f = RegisterClipboardFormatW(wide("CanUploadToCloudClipboard").as_ptr());
+            if f != 0 {
+                put(f, &zero);
+            }
+            CloseClipboard();
+            ok
+        }
+    }
+
     pub const TAB: u16 = windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_TAB;
     pub const ENTER: u16 = windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 }
@@ -83,6 +148,9 @@ mod imp {
     pub fn release_modifiers() {}
     pub fn type_text(_text: &str) {}
     pub fn press(_vk: u16) {}
+    pub fn copy_secret(_text: &str) -> bool {
+        false
+    }
     pub const TAB: u16 = 9;
     pub const ENTER: u16 = 13;
 }

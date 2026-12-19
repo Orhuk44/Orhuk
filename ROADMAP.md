@@ -1,6 +1,6 @@
 # Feuille de route Coffre-fort
 
-Légende : ✅ fait · 🚧 en cours · ⬜ à faire · 🔑 demande un service ou un compte externe
+Légende : ✅ fait · 🚧 en cours · ⬜ à faire · 🔑 demande un service ou un compte externe · 🧪 à tester par toi
 
 ## Fait
 - ✅ 0.1 Coffre chiffré (Argon2id + XChaCha20-Poly1305), mot de passe maître + 2FA TOTP, générateur, presse-papier auto-effacé, verrouillage auto, tags, notes, audit, import Chrome/Bitwarden/KeePass/CSV, synchro GitHub privée, exe Windows + APK Android
@@ -33,14 +33,49 @@ Légende : ✅ fait · 🚧 en cours · ⬜ à faire · 🔑 demande un service 
 
 ## 0.7 Sécurité avancée ✅
 - ✅ Partage ponctuel sécurisé d'une entrée : fichier HTML chiffré (AES-256-GCM) + phrase secrète transmise à part, sans serveur
-- ⬜ Accès d'urgence (une personne de confiance peut demander l'accès après un délai)
 - ✅ 🔑 Surveillance des fuites pour les adresses e-mail (avec ta clé API Have I Been Pwned)
-- ⬜ Passkeys : stockage et utilisation (WebAuthn) — gros chantier, dépend du navigateur
 
-## 1.0
-- ⬜ Revue de sécurité complète du code
-- ⬜ Tests sur un vrai téléphone et sur Windows 10/11
-- ⬜ Mises à jour automatiques de l'app
-- ⬜ 🔑 Exe signé (certificat de signature de code) pour supprimer l'alerte SmartScreen
-- ⬜ Thème clair en option, raccourcis clavier complets
+## 1.0 ✅
+- ✅ Revue de sécurité du code (pont de l'extension, correspondance des domaines, presse-papier exclu de l'historique Windows, corbeille exclue du remplissage)
+- ✅ Thème clair en option, raccourcis clavier complets
+- ✅ Page « À propos » avec la version et le lien vers la dernière version
+- 🧪 Tests sur un vrai téléphone et sur Windows 10/11 : à faire par toi, dis-moi ce qui coince
 - Extension non publiée sur les stores (choix d'Orhuk) : installation manuelle
+
+# Après la 1.0
+
+Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
+
+## 1.1 Android au quotidien
+- ⬜ Service de remplissage automatique Android (applis et navigateurs) : demande du code Kotlin natif (Autofill Framework)
+- ⬜ Déverrouillage par empreinte / visage sur Android (plugin officiel biometric de Tauri)
+- ⬜ Export, sauvegarde et partage sécurisé depuis le téléphone (enregistrement via le sélecteur de fichiers Android)
+- ⬜ Synchro automatique à l'ouverture et en arrière-plan sur le téléphone
+
+## 1.2 Windows et navigateur
+- ⬜ Déverrouillage par Windows Hello (empreinte, visage ou PIN Windows), clé protégée par le TPM
+- ⬜ Liste publique des suffixes (PSL) pour reconnaître les domaines comme `github.io` ou `co.uk`
+- ⬜ Remplissage des cartes bancaires dans le navigateur
+- ⬜ Générateur dans l'extension (clic droit sur un champ mot de passe)
+- ⬜ Extension Firefox signée « non listée » (installation permanente sans publication sur le store)
+
+## 1.3 Passkeys et clés matérielles
+- ⬜ Passkeys (WebAuthn) : création et connexion depuis l'extension — gros chantier
+- ⬜ Déverrouillage avec une clé de sécurité (YubiKey, FIDO2 hmac-secret) en plus ou à la place de la 2FA
+- ⬜ Agent SSH : utiliser les clés SSH du coffre directement (Windows OpenSSH)
+
+## 1.4 Partage et proches
+- ⬜ Coffre partagé avec une autre personne (chiffrement à clé publique X25519, via un dépôt GitHub commun)
+- ⬜ Accès d'urgence : une personne de confiance demande l'accès, accordé automatiquement après un délai si tu ne refuses pas (demande un dépôt commun ou un petit serveur)
+
+## 1.5 Confort
+- ⬜ 🔑 Mises à jour automatiques : demande un dépôt public pour les seules versions (ou un serveur de mises à jour)
+- ⬜ Import direct des fichiers KeePass `.kdbx`
+- ⬜ Sauvegardes chiffrées automatiques et planifiées dans un dossier (OneDrive, clé USB…)
+- ⬜ Notifications : mots de passe expirés, nouvelles fuites détectées
+- ⬜ Codes Steam Guard, raccourcis personnalisables, interface en anglais
+
+## Sécurité à long terme
+- ⬜ 🔑 Exe signé (certificat de signature de code, ou Azure Trusted Signing ~10 $/mois) pour supprimer l'alerte SmartScreen
+- ⬜ Builds reproductibles et vérification de l'empreinte des fichiers publiés
+- ⬜ Audit de sécurité externe si l'app est un jour partagée à d'autres personnes

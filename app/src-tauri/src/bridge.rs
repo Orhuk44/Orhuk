@@ -116,8 +116,7 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
         "/identities" => {
             let list: Vec<Value> = v
                 .data
-                .entries
-                .iter()
+                .active()
                 .filter(|e| e.identity.is_some())
                 .map(|e| {
                     let i = e.identity.as_ref().unwrap();
@@ -128,7 +127,7 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
         }
         "/identity" => {
             let id = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
-            match id.and_then(|id| v.data.get(id)).and_then(|e| e.identity.as_ref()) {
+            match id.and_then(|id| v.data.get(id)).filter(|e| e.trashed.is_none()).and_then(|e| e.identity.as_ref()) {
                 Some(i) => (200, serde_json::to_value(i).unwrap_or(json!({}))),
                 None => (404, json!({"error": "identité introuvable"})),
             }

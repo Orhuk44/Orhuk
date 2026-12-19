@@ -117,7 +117,7 @@
     } catch (e) { notify(e, "error"); }
   }
   async function doExportCsv() {
-    const ok = await ask("Le fichier CSV contiendra tous tes mots de passe EN CLAIR. Continuer ?", { title: "Attention", kind: "warning" });
+    const ok = await ask("Le fichier CSV contiendra tous tes mots de passe EN CLAIR. Continuer ?", { title: "Attention", kind: "warning", okLabel: "Exporter", cancelLabel: "Annuler" });
     if (!ok) return;
     const p = await save({ defaultPath: "coffre-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
     if (p) { await call("export_csv", { path: p }); notify("Export CSV créé : supprime-le après usage"); }
@@ -132,7 +132,7 @@
   async function loadStatus() { status = await call("status"); }
   onMount(loadStatus);
   async function createRecovery() {
-    if (status?.has_recovery && !(await ask("Créer une nouvelle clé de récupération ? L'ancienne ne fonctionnera plus.", { title: "Kit d'urgence", kind: "warning" }))) return;
+    if (status?.has_recovery && !(await ask("Créer une nouvelle clé de récupération ? L'ancienne ne fonctionnera plus.", { title: "Kit d'urgence", kind: "warning", okLabel: "Créer", cancelLabel: "Annuler" }))) return;
     kitCode = await call("recovery_create");
     await loadStatus(); onChanged();
   }
