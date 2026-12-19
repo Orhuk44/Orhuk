@@ -1,0 +1,135 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Tests du coeur
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p vault-core
+
+  windows:
+    name: Windows (.exe)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Dépendances
+        working-directory: app
+        run: npm ci
+      - name: Build Tauri
+        working-directory: app
+        run: npx tauri build
+      - name: Rassembler les fichiers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target/release/coffre-fort.exe out/Coffre-fort-portable.exe
+          Copy-Item target/release/bundle/nsis/*.exe out/
+          Copy-Item target/release/bundle/msi/*.msi out/
+          Get-ChildItem out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coffre-fort-windows
+          path: out/*
+
+  android:
+    name: Android (.apk)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: NDK
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" "platforms;android-34" "build-tools;34.0.0"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: Dépendances
+        working-directory: app
+        run: npm ci
+      - name: Projet Android
+        working-directory: app
+        run: npx tauri android init --ci
+      - name: Build APK
+        working-directory: app
+        run: npx tauri android build --apk --target aarch64 armv7
+      - name: Signer l'APK
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE }}
+          KS_PASS_SECRET: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -e
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > /tmp/ks.jks; KS=/tmp/ks.jks; PASS="$KS_PASS_SECRET"
+          else
+            KS=app/android-signing/coffre-fort.jks; PASS=coffre-fort-android
+          fi
+          IN=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
+          echo "APK : $IN"
+          mkdir -p out
+          "$BT/zipalign" -f -p 4 "$IN" /tmp/aligned.apk
+          "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --out out/Coffre-fort.apk /tmp/aligned.apk
+          "$BT/apksigner" verify out/Coffre-fort.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coffre-fort-android
+          path: out/Coffre-fort.apk
+
+  extension:
+    name: Extension navigateur
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd extension && zip -r ../coffre-fort-extension.zip . -x '*.md'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coffre-fort-extension
+          path: coffre-fort-extension.zip
+
+  release:
+    name: Publier la version
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android, extension]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
