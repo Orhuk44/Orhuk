@@ -15,3 +15,15 @@ input.coffre-fort-field {
   background-repeat: no-repeat !important; background-position: right 6px center !important;
   background-size: 16px 16px !important;
 }
+
+#coffre-fort-save {
+  position: fixed; top: 14px; right: 14px; z-index: 2147483647; display: flex; gap: 8px; align-items: center;
+  background: #161a22; color: #e6e9f0; border: 1px solid #2a3040; border-left: 4px solid #6c8cff;
+  border-radius: 10px; padding: 10px 12px; max-width: 460px; box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  font: 13px "Segoe UI", system-ui, sans-serif;
+}
+#coffre-fort-save span { flex: 1; }
+#coffre-fort-save button {
+  all: unset; cursor: pointer; padding: 6px 10px; border-radius: 7px; background: #1e2330; border: 1px solid #2a3040; white-space: nowrap;
+}
+#coffre-fort-save button.cf-primary { background: #6c8cff; border-color: #6c8cff; color: #fff; font-weight: 600; }

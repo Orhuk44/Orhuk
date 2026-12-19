@@ -1,32 +1,33 @@
 <script>
   import { onMount } from "svelte";
-  import { call, notify } from "../api.svelte.js";
+  import { listen } from "@tauri-apps/api/event";
+  import { call, notify, copy } from "../api.svelte.js";
   import EntryDetail from "./EntryDetail.svelte";
   import EntryEditor from "./EntryEditor.svelte";
   import Generator from "./Generator.svelte";
   import Audit from "./Audit.svelte";
   import Settings from "./Settings.svelte";
+  import { KINDS, avatarColor, initial } from "./kinds.js";
 
   let { onLock } = $props();
 
   let view = $state("entries"); // entries | generator | audit | settings
-  let filter = $state({ kind: "all", tag: null });
+  let filter = $state({ kind: "all", folder: null, tag: null });
   let query = $state("");
-  let list = $state({ entries: [], tags: [], total: 0 });
-  let selected = $state(null); // id
-  let editing = $state(null); // null | "new" | id
+  let list = $state({ entries: [], tags: [], folders: [], counts: {}, total: 0 });
+  let selected = $state(null);
+  let editing = $state(null); // null | { id } | { kind }
   let menuOpen = $state(false);
+  let newMenu = $state(false);
+  let layout = $state(localStorage.getItem("layout") || "tiles");
   let syncing = $state(false);
   let hasSync = $state(false);
+  let searchEl = $state();
 
   async function load() {
     try {
-      list = await call("list_entries", {
-        query,
-        tag: filter.tag,
-        favorites: filter.kind === "fav",
-      });
-    } catch (e) {
+      list = await call("list_entries", { query, kind: filter.kind, folder: filter.folder, tag: filter.tag });
+    } catch {
       onLock();
     }
   }
@@ -66,148 +67,308 @@
     if (hasSync) sync(true);
   }
 
-  onMount(async () => {
-    await load();
-    const s = await call("get_settings");
-    hasSync = !!s.sync_repo;
-    if (hasSync) sync(true);
+  onMount(() => {
+    (async () => {
+      await load();
+      const s = await call("get_settings");
+      hasSync = !!s.sync_repo;
+      if (hasSync) sync(true);
+    })();
+    const un = listen("quick-search", () => {
+      view = "entries";
+      editing = null;
+      setTimeout(() => searchEl?.focus(), 50);
+    });
+    const un2 = listen("vault-changed", load);
+    return () => { un.then((f) => f()); un2.then((f) => f()); };
   });
 
   $effect(() => {
-    query; filter.kind; filter.tag;
+    query; filter.kind; filter.folder; filter.tag;
     load();
   });
 
-  function pick(kind, tag = null) {
-    filter = { kind, tag };
+  function pick(kind, folder = null, tag = null) {
+    filter = { kind, folder, tag };
     view = "entries";
     menuOpen = false;
+    selected = null;
+    editing = null;
+  }
+
+  function setLayout(l) {
+    layout = l;
+    localStorage.setItem("layout", l);
+  }
+
+  async function openUrl(e, id) {
+    e?.stopPropagation();
+    try {
+      await call("open_entry_url", { id });
+    } catch (x) {
+      notify(x, "error");
+    }
   }
 
   function onKey(e) {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") { e.preventDefault(); lock(); }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") { e.preventDefault(); view = "entries"; editing = "new"; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") { e.preventDefault(); document.getElementById("search")?.focus(); }
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "l") { e.preventDefault(); lock(); }
+    if (mod && e.key.toLowerCase() === "n") { e.preventDefault(); view = "entries"; editing = { kind: filter.kind in KINDS ? filter.kind : "login" }; }
+    if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); view = "entries"; searchEl?.focus(); }
+    if (e.key === "Escape") { if (editing) editing = null; else selected = null; newMenu = false; }
   }
 
-  const kindIcon = { login: "🔑", note: "📝", card: "💳" };
+  // Arborescence des dossiers : profondeur = nombre de « / ».
+  const depth = (f) => f.split("/").length - 1;
+  const leaf = (f) => f.split("/").pop();
+
+  const title = $derived(
+    filter.folder ? leaf(filter.folder)
+      : filter.tag ? `#${filter.tag}`
+      : filter.kind === "fav" ? "Favoris"
+      : filter.kind === "all" ? "Tout le coffre"
+      : KINDS[filter.kind]?.plural,
+  );
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onclick={() => (newMenu = false)} />
 
-<div class="layout" class:detail-open={selected || editing} class:menu-open={menuOpen}>
+<div class="layout" class:menu-open={menuOpen} class:panel-open={selected || editing}>
   <nav class="side">
-    <div class="brand">🛡️ Coffre-fort</div>
-    <button class="nav" class:on={view === "entries" && filter.kind === "all"} onclick={() => pick("all")}>Tous <span>{list.total}</span></button>
-    <button class="nav" class:on={view === "entries" && filter.kind === "fav"} onclick={() => pick("fav")}>★ Favoris</button>
-    {#if list.tags.length}
-      <h3>Tags</h3>
-      {#each list.tags as t}
-        <button class="nav" class:on={view === "entries" && filter.tag === t} onclick={() => pick("tag", t)}># {t}</button>
+    <div class="brand"><span class="logo">🛡️</span> Coffre-fort</div>
+
+    <button class="nav" class:on={view === "entries" && filter.kind === "all" && !filter.folder && !filter.tag} onclick={() => pick("all")}>
+      <span>🗂️ Tout le coffre</span><em>{list.counts.all ?? 0}</em>
+    </button>
+    <button class="nav" class:on={view === "entries" && filter.kind === "fav"} onclick={() => pick("fav")}>
+      <span>⭐ Favoris</span><em>{list.counts.favorite ?? 0}</em>
+    </button>
+    {#each Object.entries(KINDS) as [k, d]}
+      <button class="nav" class:on={view === "entries" && filter.kind === k && !filter.folder} onclick={() => pick(k)}>
+        <span>{d.icon} {d.plural}</span><em>{list.counts[k] ?? 0}</em>
+      </button>
+    {/each}
+
+    {#if list.folders.length}
+      <h3>Dossiers</h3>
+      {#each list.folders as f}
+        <button class="nav" style="padding-left:{12 + depth(f) * 14}px" class:on={view === "entries" && filter.folder === f} onclick={() => pick("all", f)}>
+          <span>📁 {leaf(f)}</span>
+        </button>
       {/each}
     {/if}
+
+    {#if list.tags.length}
+      <h3>Tags</h3>
+      <div class="tags">
+        {#each list.tags as t}
+          <button class="tag" class:on={filter.tag === t} onclick={() => pick("all", null, t)}>#{t}</button>
+        {/each}
+      </div>
+    {/if}
+
     <h3>Outils</h3>
-    <button class="nav" class:on={view === "generator"} onclick={() => { view = "generator"; menuOpen = false; }}>🎲 Générateur</button>
-    <button class="nav" class:on={view === "audit"} onclick={() => { view = "audit"; menuOpen = false; }}>🩺 Audit de sécurité</button>
-    <button class="nav" class:on={view === "settings"} onclick={() => { view = "settings"; menuOpen = false; }}>⚙️ Réglages</button>
+    <button class="nav" class:on={view === "audit"} onclick={() => { view = "audit"; menuOpen = false; }}><span>🩺 Centre de sécurité</span></button>
+    <button class="nav" class:on={view === "generator"} onclick={() => { view = "generator"; menuOpen = false; }}><span>🎲 Générateur</span></button>
+    <button class="nav" class:on={view === "settings"} onclick={() => { view = "settings"; menuOpen = false; }}><span>⚙️ Réglages</span></button>
     <div class="grow"></div>
     {#if hasSync}
-      <button class="nav" onclick={() => sync()} disabled={syncing}>{syncing ? "⟳ Synchro…" : "⟳ Synchroniser"}</button>
+      <button class="nav" onclick={() => sync()} disabled={syncing}><span>{syncing ? "⟳ Synchro…" : "⟳ Synchroniser"}</span></button>
     {/if}
-    <button class="nav" onclick={lock}>🔒 Verrouiller <span>Ctrl+L</span></button>
+    <button class="nav" onclick={lock}><span>🔒 Verrouiller</span><em>Ctrl+L</em></button>
   </nav>
 
   {#if menuOpen}<button class="scrim" aria-label="Fermer le menu" onclick={() => (menuOpen = false)}></button>{/if}
 
-  {#if view === "entries"}
-    <section class="list">
-      <div class="row toolbar">
+  <main class="main">
+    {#if view === "entries"}
+      <header class="top">
         <button class="icon ghost burger" aria-label="Menu" onclick={() => (menuOpen = true)}>☰</button>
-        <input id="search" class="grow" placeholder="Rechercher… (Ctrl+F)" bind:value={query} />
-        <button class="primary" onclick={() => { editing = "new"; selected = null; }} title="Ctrl+N">+ Ajouter</button>
+        <div class="search grow">
+          <span>🔍</span>
+          <input bind:this={searchEl} placeholder="Rechercher dans le coffre… (Ctrl+F)" bind:value={query} />
+        </div>
+        <div class="seg">
+          <button class:on={layout === "tiles"} onclick={() => setLayout("tiles")} title="Tuiles">▦</button>
+          <button class:on={layout === "list"} onclick={() => setLayout("list")} title="Liste">☰</button>
+        </div>
+        <div class="newwrap">
+          <button class="primary" onclick={(e) => { e.stopPropagation(); newMenu = !newMenu; }}>+ Nouveau</button>
+          {#if newMenu}
+            <div class="dropdown">
+              {#each Object.entries(KINDS) as [k, d]}
+                <button onclick={() => { editing = { kind: k }; selected = null; newMenu = false; }}>{d.icon} {d.label}</button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      </header>
+
+      <div class="heading">
+        <h2>{title}</h2>
+        <span class="muted">{list.entries.length} élément{list.entries.length > 1 ? "s" : ""}</span>
       </div>
-      <div class="items">
-        {#each list.entries as e (e.id)}
-          <button class="item" class:on={selected === e.id} onclick={() => { selected = e.id; editing = null; }}>
-            <span class="ico">{kindIcon[e.kind] ?? "🔑"}</span>
-            <span class="grow">
-              <div class="t">{e.title}{#if e.favorite} <span style="color:var(--warn)">★</span>{/if}</div>
-              <div class="muted s">{e.username || e.url || ""}</div>
-            </span>
-            {#if e.has_totp}<span class="muted s">2FA</span>{/if}
-          </button>
-        {:else}
-          <div class="muted empty">
-            {list.total === 0 ? "Ton coffre est vide. Ajoute une entrée ou importe tes mots de passe dans Réglages." : "Aucun résultat."}
-          </div>
-        {/each}
+
+      {#if list.entries.length === 0}
+        <div class="empty muted">
+          {#if list.total === 0}
+            <div style="font-size:42px">🗝️</div>
+            <p>Ton coffre est vide.</p>
+            <p>Ajoute une connexion avec <b>+ Nouveau</b>, ou importe tes mots de passe depuis Chrome, Bitwarden ou KeePass dans <b>Réglages</b>.</p>
+          {:else}
+            Aucun résultat.
+          {/if}
+        </div>
+      {:else if layout === "tiles"}
+        <div class="tiles">
+          {#each list.entries as e (e.id)}
+            <div class="tile" class:on={selected === e.id} role="button" tabindex="0"
+              onclick={() => { selected = e.id; editing = null; }}
+              onkeydown={(k) => k.key === "Enter" && (selected = e.id)}>
+              <div class="avatar" style="background:{avatarColor(e.title)}">{initial(e.title)}</div>
+              <div class="tt">{e.title}</div>
+              <div class="ts muted">{e.username || e.url || KINDS[e.kind]?.label}</div>
+              {#if e.favorite}<span class="star">★</span>{/if}
+              <div class="actions">
+                {#if e.url && (e.kind === "login" || e.kind === "bookmark")}
+                  <button class="icon" title="Ouvrir le site (l'extension remplit)" onclick={(x) => openUrl(x, e.id)}>↗ Ouvrir</button>
+                {/if}
+                {#if e.kind === "login"}
+                  <button class="icon" title="Copier le mot de passe" onclick={(x) => { x.stopPropagation(); copy(e.id, "password", "Mot de passe"); }}>🔑</button>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="rows">
+          {#each list.entries as e (e.id)}
+            <div class="rowitem" class:on={selected === e.id} role="button" tabindex="0"
+              onclick={() => { selected = e.id; editing = null; }}
+              onkeydown={(k) => k.key === "Enter" && (selected = e.id)}>
+              <div class="avatar sm" style="background:{avatarColor(e.title)}">{initial(e.title)}</div>
+              <div class="grow cell">
+                <div class="tt">{e.title}{#if e.favorite} <span style="color:var(--warn)">★</span>{/if}</div>
+                <div class="ts muted">{e.username || e.url || ""}</div>
+              </div>
+              <div class="muted folder">{e.folder ? `📁 ${e.folder}` : ""}</div>
+              <div class="muted kind">{KINDS[e.kind]?.label}</div>
+              {#if e.url && (e.kind === "login" || e.kind === "bookmark")}
+                <button class="icon ghost" title="Ouvrir le site" onclick={(x) => openUrl(x, e.id)}>↗</button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {:else}
+      <div class="page">
+        <button class="icon ghost burger" aria-label="Menu" onclick={() => (menuOpen = true)}>☰</button>
+        {#if view === "generator"}<Generator />
+        {:else if view === "audit"}<Audit onOpen={(id) => { view = "entries"; filter = { kind: "all", folder: null, tag: null }; selected = id; }} />
+        {:else}<Settings onChanged={async () => { const s = await call("get_settings"); hasSync = !!s.sync_repo; changed(); }} />{/if}
       </div>
-    </section>
-    <section class="detail">
+    {/if}
+  </main>
+
+  {#if view === "entries" && (selected || editing)}
+    <aside class="panel">
       {#if editing}
-        <EntryEditor
-          id={editing === "new" ? null : editing}
-          onSaved={(id) => { editing = null; selected = id; changed(); }}
-          onCancel={() => (editing = null)}
-        />
-      {:else if selected}
-        {#key selected}
-          <EntryDetail
-            id={selected}
-            onEdit={() => (editing = selected)}
-            onDeleted={() => { selected = null; changed(); }}
-            onBack={() => (selected = null)}
+        {#key editing}
+          <EntryEditor
+            id={editing.id ?? null}
+            kind={editing.kind ?? "login"}
+            folders={list.folders}
+            defaultFolder={filter.folder ?? ""}
+            onSaved={(id) => { editing = null; selected = id; changed(); }}
+            onCancel={() => (editing = null)}
           />
         {/key}
       {:else}
-        <div class="center muted">Sélectionne une entrée</div>
+        {#key selected}
+          <EntryDetail
+            id={selected}
+            onEdit={() => (editing = { id: selected })}
+            onDeleted={() => { selected = null; changed(); }}
+            onBack={() => (selected = null)}
+            onOpen={() => openUrl(null, selected)}
+          />
+        {/key}
       {/if}
-    </section>
-  {:else}
-    <section class="page">
-      <button class="icon ghost burger" aria-label="Menu" onclick={() => (menuOpen = true)}>☰</button>
-      {#if view === "generator"}<Generator />
-      {:else if view === "audit"}<Audit onOpen={(id) => { view = "entries"; filter = { kind: "all", tag: null }; selected = id; }} />
-      {:else}<Settings onChanged={async () => { const s = await call("get_settings"); hasSync = !!s.sync_repo; changed(); }} />{/if}
-    </section>
+    </aside>
   {/if}
 </div>
 
 <style>
-  .layout { display: grid; grid-template-columns: 220px 340px 1fr; height: 100%; }
-  .side { background: var(--bg2); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-  .brand { font-weight: 700; font-size: 16px; padding: 4px 10px 14px; }
-  .side h3 { margin: 16px 10px 6px; font-size: 11px; }
-  .nav { background: transparent; border: none; text-align: left; display: flex; justify-content: space-between; padding: 8px 10px; color: var(--text); }
-  .nav span { color: var(--muted); font-size: 12px; }
+  .layout { display: grid; grid-template-columns: 232px 1fr auto; height: 100%; }
+  .side { background: var(--bg2); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
+  .brand { font-weight: 700; font-size: 17px; padding: 4px 10px 16px; display: flex; gap: 8px; align-items: center; }
+  .side h3 { margin: 18px 12px 6px; font-size: 11px; }
+  .nav { background: transparent; border: none; text-align: left; display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; color: var(--text); border-radius: 8px; }
+  .nav span { overflow: hidden; text-overflow: ellipsis; }
+  .nav em { font-style: normal; color: var(--muted); font-size: 12px; }
   .nav:hover { background: var(--bg3); }
-  .nav.on { background: var(--bg3); color: var(--accent); }
-  .list { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
-  .toolbar { padding: 12px; border-bottom: 1px solid var(--line); }
-  .items { overflow-y: auto; flex: 1; padding: 6px; }
-  .item { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; background: transparent; border: 1px solid transparent; padding: 9px 10px; margin-bottom: 2px; }
-  .item:hover { background: var(--bg2); }
-  .item.on { background: var(--bg3); border-color: var(--line); }
-  .ico { font-size: 18px; }
-  .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .s { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .empty { padding: 30px 16px; text-align: center; line-height: 1.5; }
-  .detail, .page { overflow-y: auto; min-height: 0; }
-  .page { grid-column: 2 / 4; padding: 24px 28px; }
+  .nav.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .tags { padding: 0 8px; }
+  .tag { cursor: pointer; background: var(--bg3); }
+  .tag.on { border-color: var(--accent); color: var(--accent); }
+
+  .main { overflow-y: auto; min-width: 0; display: flex; flex-direction: column; }
+  .top { display: flex; gap: 10px; align-items: center; padding: 14px 22px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 3; }
+  .search { display: flex; align-items: center; gap: 8px; background: var(--bg2); border: 1px solid var(--line); border-radius: 99px; padding: 0 14px; }
+  .search:focus-within { border-color: var(--accent); }
+  .search input { border: none; background: transparent; padding: 9px 0; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; background: var(--bg2); padding: 7px 11px; }
+  .seg button.on { background: var(--bg3); color: var(--accent); }
+  .newwrap { position: relative; }
+  .dropdown { position: absolute; right: 0; top: calc(100% + 6px); background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 4px; z-index: 10; min-width: 190px; box-shadow: 0 10px 30px #0009; }
+  .dropdown button { display: block; width: 100%; text-align: left; border: none; background: transparent; padding: 9px 12px; }
+  .dropdown button:hover { background: var(--bg3); }
+
+  .heading { display: flex; align-items: baseline; gap: 12px; padding: 20px 22px 8px; }
+  .heading h2 { margin: 0; font-size: 20px; }
+  .empty { text-align: center; padding: 60px 20px; line-height: 1.6; max-width: 460px; margin: 0 auto; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding: 10px 22px 30px; }
+  .tile { position: relative; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 16px 10px 12px; text-align: center; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .tile:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .tile.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .avatar { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; margin: 0 auto 10px; font-weight: 700; font-size: 20px; color: #fff; }
+  .avatar.sm { width: 34px; height: 34px; font-size: 15px; border-radius: 9px; margin: 0; }
+  .tt { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ts { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .star { position: absolute; top: 8px; right: 10px; color: var(--warn); }
+  .actions { display: flex; gap: 4px; justify-content: center; margin-top: 10px; min-height: 30px; opacity: 0; transition: opacity .15s; }
+  .tile:hover .actions, .tile.on .actions { opacity: 1; }
+  .actions button { font-size: 12px; padding: 4px 8px; }
+
+  .rows { padding: 6px 14px 30px; }
+  .rowitem { display: flex; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 9px; cursor: pointer; border: 1px solid transparent; }
+  .rowitem:hover { background: var(--bg2); }
+  .rowitem.on { background: var(--bg3); border-color: var(--line); }
+  .cell { min-width: 0; }
+  .folder { width: 160px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kind { width: 120px; font-size: 12px; }
+
+  .page { padding: 24px 28px; }
+  .panel { width: 440px; border-left: 1px solid var(--line); background: var(--bg); overflow-y: auto; }
   .burger, .scrim { display: none; }
 
-  /* Mobile / fenêtre étroite : un seul panneau à la fois. */
+  @media (max-width: 1100px) {
+    .folder { display: none; }
+    .panel { position: fixed; right: 0; top: 0; bottom: 0; z-index: 15; box-shadow: -10px 0 40px #000a; }
+  }
   @media (max-width: 760px) {
     .layout { grid-template-columns: 1fr; }
-    .side { position: fixed; inset: 0 auto 0 0; width: 260px; z-index: 20; transform: translateX(-100%); transition: transform .2s; padding-top: max(14px, env(safe-area-inset-top)); }
+    .side { position: fixed; inset: 0 auto 0 0; width: 270px; z-index: 20; transform: translateX(-100%); transition: transform .2s; padding-top: max(14px, env(safe-area-inset-top)); }
     .menu-open .side { transform: none; }
-    .scrim { display: block; position: fixed; inset: 0; background: #0008; z-index: 10; border: none; border-radius: 0; }
+    .scrim { display: block; position: fixed; inset: 0; background: #0008; z-index: 18; border: none; border-radius: 0; }
     .burger { display: inline-block; font-size: 18px; }
-    .list, .detail, .page { grid-column: 1; grid-row: 1; }
-    .page { padding: 16px; padding-top: max(16px, env(safe-area-inset-top)); }
-    .toolbar { padding-top: max(12px, env(safe-area-inset-top)); }
-    .detail { display: none; }
-    .detail-open .detail { display: block; background: var(--bg); z-index: 5; }
-    .detail-open .list { display: none; }
+    .top { padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); }
+    .seg, .kind { display: none; }
+    .tiles { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); padding: 10px 12px 30px; }
+    .actions { opacity: 1; }
+    .panel { inset: 0; width: auto; }
+    .page { padding: 14px; padding-top: max(14px, env(safe-area-inset-top)); }
   }
 </style>

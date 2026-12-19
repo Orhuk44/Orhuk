@@ -2,9 +2,10 @@
   import { onMount } from "svelte";
   import { call, notify } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
+  import { KINDS, IDENTITY_FIELDS, emptyIdentity } from "./kinds.js";
 
-  let { id, onSaved, onCancel } = $props();
-  let f = $state({ kind: "login", title: "", username: "", password: "", urls: [""], notes: "", tags: [], totp: "", favorite: false, fields: [] });
+  let { id, kind = "login", folders = [], defaultFolder = "", onSaved, onCancel } = $props();
+  let f = $state({ kind, title: "", username: "", password: "", urls: [""], notes: "", tags: [], folder: defaultFolder, totp: "", favorite: false, fields: [], identity: emptyIdentity() });
   let tagText = $state("");
   let show = $state(false);
   let err = $state("");
@@ -12,7 +13,7 @@
   onMount(async () => {
     if (id) {
       const e = await call("get_entry", { id });
-      f = { ...e, urls: e.urls.length ? e.urls : [""], totp: e.totp ?? "" };
+      f = { ...e, urls: e.urls.length ? e.urls : [""], totp: e.totp ?? "", identity: { ...emptyIdentity(), ...(e.identity ?? {}) } };
       tagText = e.tags.join(", ");
     }
   });
@@ -30,12 +31,14 @@
     const input = {
       kind: f.kind,
       title: f.title,
-      username: f.kind === "note" ? "" : f.username,
-      password: f.kind === "note" ? "" : f.password,
-      urls: f.urls.map((u) => u.trim()).filter(Boolean),
+      username: ["login", "card"].includes(f.kind) ? f.username : "",
+      password: ["login", "card"].includes(f.kind) ? f.password : "",
+      urls: ["login", "bookmark"].includes(f.kind) ? f.urls.map((u) => u.trim()).filter(Boolean) : [],
+      folder: f.folder,
+      identity: f.kind === "identity" ? f.identity : null,
       notes: f.notes,
       tags: tagText.split(",").map((t) => t.trim()).filter(Boolean),
-      totp: f.totp.trim() || null,
+      totp: f.kind === "login" ? f.totp.trim() || null : null,
       favorite: f.favorite,
       fields: f.fields.filter((x) => x.name.trim()),
     };
@@ -50,17 +53,31 @@
 </script>
 
 <form class="wrap" onsubmit={save}>
-  <h2>{id ? "Modifier l'entrée" : "Nouvelle entrée"}</h2>
-  <div class="row">
-    {#each [["login", "🔑 Identifiant"], ["note", "📝 Note"], ["card", "💳 Carte"]] as [k, l]}
-      <button type="button" class:primary={f.kind === k} onclick={() => (f.kind = k)}>{l}</button>
-    {/each}
-  </div>
+  <h2>{KINDS[f.kind]?.icon} {id ? "Modifier" : "Nouveau"} : {KINDS[f.kind]?.label}</h2>
+  {#if !id}
+    <div class="row kinds">
+      {#each Object.entries(KINDS) as [k, d]}
+        <button type="button" class:primary={f.kind === k} onclick={() => (f.kind = k)} title={d.label}>{d.icon}</button>
+      {/each}
+    </div>
+  {/if}
 
   <label for="title">Titre *</label>
-  <input id="title" bind:value={f.title} required />
+  <!-- svelte-ignore a11y_autofocus -->
+  <input id="title" bind:value={f.title} required autofocus />
 
-  {#if f.kind !== "note"}
+  {#if f.kind === "identity"}
+    <div class="grid2">
+      {#each IDENTITY_FIELDS as [k, l]}
+        <div class:wide={k === "address1" || k === "address2"}>
+          <label for="id-{k}">{l}</label>
+          <input id="id-{k}" bind:value={f.identity[k]} type={k === "email" ? "email" : k === "birth_date" ? "date" : "text"} />
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if f.kind === "login" || f.kind === "card"}
     <label for="user">{f.kind === "card" ? "Titulaire" : "Identifiant / e-mail"}</label>
     <input id="user" bind:value={f.username} autocomplete="off" />
     <label for="pass">{f.kind === "card" ? "Numéro de carte" : "Mot de passe"}</label>
@@ -72,8 +89,8 @@
     {#if f.kind === "login"}<Strength password={f.password} />{/if}
   {/if}
 
-  {#if f.kind === "login"}
-    <label for="url0">Sites</label>
+  {#if f.kind === "login" || f.kind === "bookmark"}
+    <label for="url0">{f.kind === "bookmark" ? "Adresse" : "Sites"}</label>
     {#each f.urls as _, i}
       <div class="row" style="margin-bottom:6px">
         <input id="url{i}" class="grow" bind:value={f.urls[i]} placeholder="https://exemple.fr" />
@@ -81,7 +98,9 @@
       </div>
     {/each}
     <button type="button" class="ghost" onclick={() => f.urls.push("")}>+ Ajouter un site</button>
+  {/if}
 
+  {#if f.kind === "login"}
     <label for="totp">Clé 2FA (TOTP) : secret base32 ou lien otpauth://</label>
     <input id="totp" class="mono" bind:value={f.totp} placeholder="JBSWY3DPEHPK3PXP" autocomplete="off" />
   {/if}
@@ -100,6 +119,10 @@
   <label for="notes">Notes (chiffrées)</label>
   <textarea id="notes" bind:value={f.notes} rows="5"></textarea>
 
+  <label for="folder">Dossier (ex. Travail/Banque)</label>
+  <input id="folder" list="folders" bind:value={f.folder} placeholder="Aucun" />
+  <datalist id="folders">{#each folders as d}<option value={d}></option>{/each}</datalist>
+
   <label for="tags">Tags (séparés par des virgules)</label>
   <input id="tags" bind:value={tagText} placeholder="perso, banque" />
 
@@ -115,7 +138,10 @@
 </form>
 
 <style>
-  .wrap { padding: 22px 26px; max-width: 760px; }
+  .wrap { padding: 22px 24px 40px; }
+  .kinds button { font-size: 18px; padding: 6px 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .grid2 .wide { grid-column: 1 / 3; }
   @media (max-width: 760px) {
     .wrap { padding: 14px; padding-top: max(14px, env(safe-area-inset-top)); }
   }

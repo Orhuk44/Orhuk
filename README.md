@@ -5,14 +5,16 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, avec t
 ## Fonctions
 - Coffre chiffré localement : **Argon2id** (64 Mio, 3 passes) + **XChaCha20-Poly1305**.
 - Mot de passe maître + **2FA** (code TOTP de Google Authenticator, Aegis…) au déverrouillage.
-- Identifiants, notes sécurisées, cartes, champs personnalisés, tags, favoris, historique des mots de passe.
+- Connexions, signets, identités (pour remplir les formulaires), cartes bancaires, notes sécurisées.
+- Dossiers et sous-dossiers, tags, favoris, champs personnalisés, historique des mots de passe.
+- Affichage en tuiles ou en liste, bouton « Ouvrir et remplir », recherche rapide globale **Ctrl+Maj+Espace**.
 - Codes 2FA de tes comptes affichés dans l'app.
 - Générateur de mots de passe et de phrases de passe (liste de 4096 mots français).
 - Copie avec **effacement automatique du presse-papier**, **verrouillage après inactivité**.
-- **Audit** : mots de passe faibles, réutilisés, anciens.
+- **Centre de sécurité** : score, mots de passe faibles, réutilisés, anciens.
 - **Import** : Chrome / Edge / Firefox, Bitwarden (CSV/JSON), KeePass / KeePassXC (CSV/XML), CSV générique. Export CSV et sauvegarde chiffrée.
 - **Synchronisation** entre appareils via un dépôt GitHub privé (seul le fichier chiffré y est envoyé).
-- **Extension navigateur** (Chrome, Edge, Firefox) qui remplit les formulaires depuis l'app de bureau.
+- **Extension navigateur** (Chrome, Edge, Firefox) : remplissage automatique des connexions, remplissage des formulaires avec une identité, proposition d'enregistrer les nouveaux mots de passe.
 
 ## Télécharger
 Les builds sont produits par GitHub Actions (onglet **Actions** ou **Releases**) :

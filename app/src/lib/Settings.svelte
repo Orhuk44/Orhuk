@@ -81,7 +81,7 @@
     await load(); onChanged();
   }
 
-  let fileInput;
+  let fileInput = $state();
   async function doImport(ev) {
     const file = ev.currentTarget.files?.[0];
     ev.currentTarget.value = "";

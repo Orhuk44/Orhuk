@@ -1,10 +1,11 @@
 <script>
   import { onMount } from "svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { call, copy, notify } from "../api.svelte.js";
+  import { call, copy, copyText, notify } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
+  import { KINDS, IDENTITY_FIELDS, avatarColor, initial } from "./kinds.js";
 
-  let { id, onEdit, onDeleted, onBack } = $props();
+  let { id, onEdit, onDeleted, onBack, onOpen } = $props();
   let entry = $state(null);
   let reveal = $state(false);
   let showHistory = $state(false);
@@ -37,11 +38,29 @@
 {#if entry}
   <div class="wrap">
     <div class="row head">
-      <button class="icon ghost back" onclick={onBack} aria-label="Retour">←</button>
-      <h2 class="grow">{entry.title}{#if entry.favorite} <span style="color:var(--warn)">★</span>{/if}</h2>
+      <button class="icon ghost" onclick={onBack} aria-label="Fermer">✕</button>
+      <div class="avatar" style="background:{avatarColor(entry.title)}">{initial(entry.title)}</div>
+      <div class="grow" style="min-width:0">
+        <h2>{entry.title}{#if entry.favorite} <span style="color:var(--warn)">★</span>{/if}</h2>
+        <div class="muted" style="font-size:12px">{KINDS[entry.kind]?.label}{entry.folder ? ` · 📁 ${entry.folder}` : ""}</div>
+      </div>
+    </div>
+    <div class="row" style="margin-bottom:14px;flex-wrap:wrap">
+      {#if entry.urls.length && (entry.kind === "login" || entry.kind === "bookmark")}
+        <button class="primary" onclick={onOpen}>↗ Ouvrir{entry.kind === "login" ? " et remplir" : ""}</button>
+      {/if}
       <button onclick={onEdit}>Modifier</button>
       <button class="danger" onclick={del}>Supprimer</button>
     </div>
+
+    {#if entry.identity}
+      {#each IDENTITY_FIELDS.filter(([k]) => entry.identity[k]) as [k, l]}
+        <div class="field">
+          <div class="k">{l}</div>
+          <div class="row"><span class="grow mono">{entry.identity[k]}</span><button class="icon" onclick={() => copyText(entry.identity[k], `${l} copié`)}>Copier</button></div>
+        </div>
+      {/each}
+    {/if}
 
     {#if entry.username}
       <div class="field">
@@ -112,10 +131,10 @@
 {/if}
 
 <style>
-  .wrap { padding: 22px 26px; max-width: 760px; }
-  .head { margin-bottom: 14px; }
-  .head h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; }
-  .back { display: none; }
+  .wrap { padding: 18px 22px 40px; }
+  .head { margin-bottom: 14px; gap: 12px; }
+  .head h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .avatar { width: 44px; height: 44px; border-radius: 11px; display: grid; place-items: center; font-weight: 700; font-size: 19px; color: #fff; flex: none; }
   .field { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 8px; }
   .k { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
   .totp { font-size: 22px; letter-spacing: .1em; color: var(--accent); }
@@ -125,7 +144,6 @@
   .hist { padding: 6px 10px; font-size: 13px; }
   @media (max-width: 760px) {
     .wrap { padding: 14px; padding-top: max(14px, env(safe-area-inset-top)); }
-    .back { display: inline-block; font-size: 18px; }
     .head { flex-wrap: wrap; }
   }
 </style>

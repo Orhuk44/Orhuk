@@ -18,3 +18,6 @@ document.getElementById("save").addEventListener("click", async () => {
 const auto = document.getElementById("autofill");
 chrome.storage.local.get("autofill").then(({ autofill = true }) => (auto.checked = autofill));
 auto.addEventListener("change", () => chrome.storage.local.set({ autofill: auto.checked }));
+const offer = document.getElementById("offerSave");
+chrome.storage.local.get("offerSave").then(({ offerSave = true }) => (offer.checked = offerSave));
+offer.addEventListener("change", () => chrome.storage.local.set({ offerSave: offer.checked }));

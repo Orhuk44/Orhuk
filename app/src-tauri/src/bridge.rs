@@ -33,7 +33,7 @@ fn ct_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-pub fn start(state: AppState) {
+pub fn start(state: AppState, app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let server = match tiny_http::Server::http(("127.0.0.1", PORT)) {
             Ok(s) => s,
@@ -41,6 +41,10 @@ pub fn start(state: AppState) {
         };
         for mut req in server.incoming_requests() {
             let (code, body) = handle(&state.0, &mut req);
+            if req.url() == "/save" && matches!(body["status"].as_str(), Some("created" | "updated")) {
+                use tauri::Emitter;
+                let _ = app.emit("vault-changed", ());
+            }
             let resp = tiny_http::Response::from_string(body.to_string())
                 .with_status_code(code)
                 .with_header("Content-Type: application/json".parse::<tiny_http::Header>().unwrap());
@@ -75,6 +79,10 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
     let body: Value = serde_json::from_str(&raw).unwrap_or(json!({}));
     let path = req.url().to_string();
 
+    if path == "/save" {
+        return save_login(s, &body);
+    }
+
     let g = s.vault.lock().unwrap();
     let Some(v) = g.as_ref() else {
         return (200, json!({"locked": true}));
@@ -105,7 +113,92 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
                 None => (404, json!({"error": "entrée introuvable pour ce site"})),
             }
         }
+        "/identities" => {
+            let list: Vec<Value> = v
+                .data
+                .entries
+                .iter()
+                .filter(|e| e.identity.is_some())
+                .map(|e| {
+                    let i = e.identity.as_ref().unwrap();
+                    json!({"id": e.id, "title": e.title, "name": format!("{} {}", i.first_name, i.last_name).trim(), "email": i.email})
+                })
+                .collect();
+            (200, json!({"locked": false, "identities": list}))
+        }
+        "/identity" => {
+            let id = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
+            match id.and_then(|id| v.data.get(id)).and_then(|e| e.identity.as_ref()) {
+                Some(i) => (200, serde_json::to_value(i).unwrap_or(json!({}))),
+                None => (404, json!({"error": "identité introuvable"})),
+            }
+        }
         _ => (404, json!({"error": "inconnu"})),
+    }
+}
+
+/// Enregistre (ou met à jour) un identifiant saisi dans le navigateur,
+/// après confirmation de l'utilisateur dans l'extension.
+fn save_login(s: &Inner, body: &Value) -> (u16, Value) {
+    let host = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+    let username = body["username"].as_str().unwrap_or("").trim().to_string();
+    let password = body["password"].as_str().unwrap_or("").to_string();
+    let check = body["check"].as_bool().unwrap_or(false);
+    if host.is_empty() || password.is_empty() || password.len() > 1024 || username.len() > 512 {
+        return (400, json!({"error": "données invalides"}));
+    }
+    let mut g = s.vault.lock().unwrap();
+    let Some(v) = g.as_mut() else {
+        return (200, json!({"locked": true}));
+    };
+    let existing = v
+        .data
+        .for_domain_strict(&host)
+        .into_iter()
+        .find(|e| e.username.eq_ignore_ascii_case(&username))
+        .map(|e| (e.id, e.password == password));
+    // `check` : l'extension demande seulement s'il faut proposer l'enregistrement.
+    let status = match existing {
+        Some((_, true)) => "unchanged",
+        Some((_, false)) => "update",
+        None => "new",
+    };
+    if check || status == "unchanged" {
+        return (200, json!({"locked": false, "status": status}));
+    }
+    match existing {
+        Some((id, _)) => {
+            let e = v.data.get(id).unwrap();
+            let input = vault_core::EntryInput {
+                kind: e.kind.clone(),
+                title: e.title.clone(),
+                username: e.username.clone(),
+                password,
+                urls: e.urls.clone(),
+                notes: e.notes.clone(),
+                tags: e.tags.clone(),
+                folder: e.folder.clone(),
+                totp: e.totp.clone(),
+                favorite: e.favorite,
+                fields: e.fields.clone(),
+                identity: e.identity.clone(),
+            };
+            let _ = v.data.update(id, input);
+        }
+        None => {
+            v.data.add(vault_core::EntryInput {
+                title: host.clone(),
+                username,
+                password,
+                urls: vec![format!("https://{host}")],
+                ..Default::default()
+            });
+        }
+    }
+    let saved = v.seal().map_err(|e| e.to_string()).and_then(|enc| s.write_file(&enc));
+    match saved {
+        Ok(()) => (200, json!({"locked": false, "status": if status == "update" { "updated" } else { "created" }})),
+        Err(e) => (500, json!({"error": e})),
     }
 }
 

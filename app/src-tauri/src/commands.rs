@@ -103,6 +103,7 @@ pub struct EntrySummary {
     pub username: String,
     pub url: Option<String>,
     pub tags: Vec<String>,
+    pub folder: String,
     pub favorite: bool,
     pub has_totp: bool,
     pub modified: i64,
@@ -116,35 +117,103 @@ fn summary(x: &Entry) -> EntrySummary {
         username: x.username.clone(),
         url: x.urls.first().cloned(),
         tags: x.tags.clone(),
+        folder: x.folder.clone(),
         favorite: x.favorite,
         has_totp: x.totp.is_some(),
         modified: x.modified,
     }
 }
 
+#[derive(Serialize, Default)]
+pub struct Counts {
+    pub all: usize,
+    pub login: usize,
+    pub bookmark: usize,
+    pub identity: usize,
+    pub card: usize,
+    pub note: usize,
+    pub favorite: usize,
+}
+
 #[derive(Serialize)]
 pub struct ListResult {
     pub entries: Vec<EntrySummary>,
     pub tags: Vec<String>,
+    pub folders: Vec<String>,
+    pub counts: Counts,
     pub total: usize,
 }
 
+fn kind_name(k: &EntryKind) -> &'static str {
+    match k {
+        EntryKind::Login => "login",
+        EntryKind::Bookmark => "bookmark",
+        EntryKind::Identity => "identity",
+        EntryKind::Card => "card",
+        EntryKind::Note => "note",
+    }
+}
+
+/// `kind` : login, bookmark, identity, card, note ou fav ; `folder` inclut les sous-dossiers.
 #[tauri::command]
-pub fn list_entries(state: State<AppState>, query: Option<String>, tag: Option<String>, favorites: Option<bool>) -> R<ListResult> {
+pub fn list_entries(
+    state: State<AppState>,
+    query: Option<String>,
+    kind: Option<String>,
+    folder: Option<String>,
+    tag: Option<String>,
+) -> R<ListResult> {
     state.0.with_vault(|v| {
         let q = query.unwrap_or_default();
+        let mut counts = Counts { all: v.data.entries.len(), ..Default::default() };
+        for x in &v.data.entries {
+            match x.kind {
+                EntryKind::Login => counts.login += 1,
+                EntryKind::Bookmark => counts.bookmark += 1,
+                EntryKind::Identity => counts.identity += 1,
+                EntryKind::Card => counts.card += 1,
+                EntryKind::Note => counts.note += 1,
+            }
+            if x.favorite {
+                counts.favorite += 1;
+            }
+        }
         let mut entries: Vec<EntrySummary> = v
             .data
             .entries
             .iter()
             .filter(|x| x.matches(&q))
+            .filter(|x| match kind.as_deref() {
+                None | Some("") | Some("all") => true,
+                Some("fav") => x.favorite,
+                Some(k) => kind_name(&x.kind) == k,
+            })
+            .filter(|x| folder.as_ref().is_none_or(|f| x.folder == *f || x.folder.starts_with(&format!("{f}/"))))
             .filter(|x| tag.as_ref().is_none_or(|t| x.tags.iter().any(|y| y == t)))
-            .filter(|x| !favorites.unwrap_or(false) || x.favorite)
             .map(summary)
             .collect();
         entries.sort_by(|a, b| b.favorite.cmp(&a.favorite).then(a.title.to_lowercase().cmp(&b.title.to_lowercase())));
-        Ok(ListResult { entries, tags: v.data.all_tags(), total: v.data.entries.len() })
+        Ok(ListResult {
+            entries,
+            tags: v.data.all_tags(),
+            folders: v.data.all_folders(),
+            counts,
+            total: v.data.entries.len(),
+        })
     })
+}
+
+/// Ouvre l'adresse d'une entrée dans le navigateur par défaut
+/// (l'extension s'occupe ensuite du remplissage).
+#[tauri::command]
+pub fn open_entry_url(app: AppHandle, state: State<AppState>, id: Uuid) -> R<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = state.0.with_vault(|v| v.data.get(id).and_then(|x| x.urls.first().cloned()).ok_or_else(|| "Pas d'adresse".to_string()))?;
+    let url = if url.contains("://") { url } else { format!("https://{url}") };
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Adresse non prise en charge".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(e)
 }
 
 #[tauri::command]
@@ -219,6 +288,21 @@ pub fn copy_field(app: AppHandle, state: State<AppState>, id: Uuid, field: Strin
             "password" => x.password.clone(),
             "url" => x.urls.first().cloned().unwrap_or_default(),
             "notes" => x.notes.clone(),
+            f if f.starts_with("identity:") => {
+                let i = x.identity.as_ref().ok_or("Pas d'identité")?;
+                match &f[9..] {
+                    "email" => i.email.clone(),
+                    "phone" => i.phone.clone(),
+                    "address" => [i.address1.as_str(), i.address2.as_str(), &format!("{} {}", i.postal_code, i.city), i.country.as_str()]
+                        .iter()
+                        .map(|l| l.trim())
+                        .filter(|l| !l.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    "name" => format!("{} {}", i.first_name, i.last_name).trim().to_string(),
+                    _ => return Err("Champ inconnu".into()),
+                }
+            }
             "totp" => totp::code_at(x.totp.as_deref().ok_or("Pas de 2FA")?, now_ms() / 1000).map_err(e)?.code,
             f if f.starts_with("field:") => {
                 let i: usize = f[6..].parse().map_err(e)?;

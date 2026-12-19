@@ -129,6 +129,67 @@
     }
   }
 
+  // --- Proposition d'enregistrement ---------------------------------------
+  // On capture identifiant + mot de passe au moment de la soumission.
+  let lastCapture = 0;
+  function capture() {
+    const f = findFields();
+    if (!f.pw || !f.pw.value || Date.now() - lastCapture < 1500) return;
+    lastCapture = Date.now();
+    send({ type: "captured", username: f.user?.value || "", password: f.pw.value }).then((r) => {
+      // Si la page ne change pas (application d'une seule page), on propose ici.
+      if (r?.status === "new" || r?.status === "update")
+        setTimeout(() => send({ type: "pending" }).then((p) => p?.host && showSaveBar(p)), 2000);
+    });
+  }
+  document.addEventListener("submit", capture, true);
+  document.addEventListener(
+    "click",
+    (e) => {
+      const b = e.target.closest?.('button, input[type="submit"]');
+      const submits = b && (b.type === "submit" || (b.tagName === "BUTTON" && !b.getAttribute("type")));
+      if (submits && document.querySelector('input[type="password"]')?.value) capture();
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Enter" && e.target instanceof HTMLInputElement && document.querySelector('input[type="password"]')?.value) capture();
+    },
+    true,
+  );
+
+  function showSaveBar(p) {
+    if (document.getElementById("coffre-fort-save")) return;
+    const bar = document.createElement("div");
+    bar.id = "coffre-fort-save";
+    const txt = document.createElement("span");
+    txt.textContent = p.status === "update"
+      ? `Mettre à jour le mot de passe de ${p.username || p.host} dans Coffre-fort ?`
+      : `Enregistrer ${p.username ? `« ${p.username} »` : "cet identifiant"} pour ${p.host} dans Coffre-fort ?`;
+    const yes = document.createElement("button");
+    yes.textContent = p.status === "update" ? "Mettre à jour" : "Enregistrer";
+    yes.className = "cf-primary";
+    const no = document.createElement("button");
+    no.textContent = "Pas maintenant";
+    yes.addEventListener("click", async () => {
+      const r = await send({ type: "save" });
+      txt.textContent = r.error ? r.error : r.locked ? "Coffre verrouillé : rien n'a été enregistré." : "Enregistré dans Coffre-fort ✓";
+      yes.remove();
+      no.textContent = "Fermer";
+      cache = null;
+      setTimeout(() => bar.remove(), 2500);
+    });
+    no.addEventListener("click", () => {
+      send({ type: "dismiss" });
+      bar.remove();
+    });
+    bar.append(txt, yes, no);
+    document.body.append(bar);
+  }
+  send({ type: "pending" }).then((p) => p?.host && showSaveBar(p));
+
   // Pages dynamiques : on rescane quand le DOM change (avec un délai).
   let timer = null;
   const later = () => {

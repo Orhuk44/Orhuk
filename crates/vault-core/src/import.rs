@@ -70,6 +70,7 @@ struct Cols {
     notes: Option<usize>,
     totp: Option<usize>,
     tags: Option<usize>,
+    folder: Option<usize>,
     favorite: Option<usize>,
     kind: Option<usize>,
     fields: Option<usize>,
@@ -92,7 +93,8 @@ fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
         url: find(&["url", "login_uri", "web site", "website", "uri", "site"]),
         notes: find(&["note", "notes", "comments", "comment", "extra"]),
         totp: find(&["totp", "login_totp", "otpauth", "otp"]),
-        tags: find(&["folder", "group", "grouping", "tags", "dossier", "groupe"]),
+        tags: find(&["tags", "labels"]),
+        folder: find(&["folder", "group", "grouping", "dossier", "groupe"]),
         favorite: find(&["favorite", "fav"]),
         kind: find(&["type"]),
         fields: find(&["fields"]),
@@ -123,14 +125,17 @@ fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
         let kind = match get(c.kind).to_lowercase().as_str() {
             "note" | "securenote" => EntryKind::Note,
             "card" => EntryKind::Card,
+            "identity" => EntryKind::Identity,
+            "bookmark" => EntryKind::Bookmark,
             _ => EntryKind::Login,
         };
-        let tags = get(c.tags)
-            .split(['/', '\\', ','])
+        let tags = get(c.tags).split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect();
+        let folder = get(c.folder)
+            .split(['/', '\\'])
             .map(str::trim)
             .filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("root") && !t.eq_ignore_ascii_case("racine"))
-            .map(String::from)
-            .collect();
+            .collect::<Vec<_>>()
+            .join("/");
         let fields = get(c.fields)
             .lines()
             .filter_map(|l| l.split_once(": "))
@@ -145,9 +150,11 @@ fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
             urls: if url.is_empty() { vec![] } else { vec![url] },
             notes: get(c.notes),
             tags,
+            folder,
             totp,
             favorite: matches!(get(c.favorite).as_str(), "1" | "true" | "True"),
             fields,
+            identity: None,
         });
     }
     Ok((out, format.into()))
@@ -213,16 +220,32 @@ fn parse_bitwarden_json(content: &str) -> Result<Vec<EntryInput>> {
                 }
             }
         }
-        let tags = it
+        let folder = it
             .get("folderId")
             .and_then(|f| f.as_str())
             .and_then(|f| folders.get(f))
-            .map(|n| vec![n.clone()])
+            .cloned()
             .unwrap_or_default();
+        let identity = it.get("identity").filter(|_| typ == 4).map(|i| crate::model::Identity {
+            civility: s(i, "title"),
+            first_name: s(i, "firstName"),
+            last_name: s(i, "lastName"),
+            email: s(i, "email"),
+            phone: s(i, "phone"),
+            company: s(i, "company"),
+            address1: s(i, "address1"),
+            address2: s(i, "address2"),
+            postal_code: s(i, "postalCode"),
+            city: s(i, "city"),
+            region: s(i, "state"),
+            country: s(i, "country"),
+            birth_date: String::new(),
+        });
         out.push(EntryInput {
             kind: match typ {
                 2 => EntryKind::Note,
                 3 => EntryKind::Card,
+                4 => EntryKind::Identity,
                 _ => EntryKind::Login,
             },
             title: s(it, "name"),
@@ -230,7 +253,9 @@ fn parse_bitwarden_json(content: &str) -> Result<Vec<EntryInput>> {
             password,
             urls,
             notes: s(it, "notes"),
-            tags,
+            tags: Vec::new(),
+            folder,
+            identity,
             totp: Some(s(&login, "totp")).filter(|t| !t.is_empty()),
             favorite: it.get("favorite").and_then(|f| f.as_bool()).unwrap_or(false),
             fields,
@@ -309,7 +334,7 @@ fn parse_keepass_xml(content: &str) -> Result<Vec<EntryInput>> {
                             let trash = groups.iter().any(|g| g == "Recycle Bin" || g == "Corbeille");
                             if !trash {
                                 // Le premier groupe est la racine du fichier : on l'ignore.
-                                c.tags = groups.iter().skip(1).filter(|g| !g.is_empty()).cloned().collect();
+                                c.folder = groups.iter().skip(1).filter(|g| !g.is_empty()).cloned().collect::<Vec<_>>().join("/");
                                 out.push(c);
                             }
                         }
@@ -327,13 +352,15 @@ fn parse_keepass_xml(content: &str) -> Result<Vec<EntryInput>> {
 /// Export CSV en clair (attention : à supprimer après usage).
 pub fn export_csv(v: &VaultData) -> Result<String> {
     let mut w = csv::Writer::from_writer(Vec::new());
-    w.write_record(["type", "name", "username", "password", "url", "notes", "totp", "tags", "favorite"])
+    w.write_record(["type", "name", "username", "password", "url", "notes", "totp", "tags", "folder", "favorite"])
         .map_err(|e| Error::Import(e.to_string()))?;
     for e in &v.entries {
         let kind = match e.kind {
             EntryKind::Login => "login",
             EntryKind::Note => "note",
             EntryKind::Card => "card",
+            EntryKind::Identity => "identity",
+            EntryKind::Bookmark => "bookmark",
         };
         w.write_record([
             kind,
@@ -344,6 +371,7 @@ pub fn export_csv(v: &VaultData) -> Result<String> {
             &e.notes,
             e.totp.as_deref().unwrap_or(""),
             &e.tags.join(","),
+            &e.folder,
             if e.favorite { "1" } else { "0" },
         ])
         .map_err(|e| Error::Import(e.to_string()))?;
@@ -371,7 +399,7 @@ mod tests {
         let (items, f) = parse(csv).unwrap();
         assert_eq!(f, "Bitwarden (CSV)");
         assert!(items[0].favorite);
-        assert_eq!(items[0].tags, vec!["Perso"]);
+        assert_eq!(items[0].folder, "Perso");
         assert_eq!(items[0].fields[0].value, "1234");
         assert_eq!(items[0].totp.as_deref(), Some("JBSWY3DPEHPK3PXP"));
         assert_eq!(items[1].kind, EntryKind::Note);
@@ -382,7 +410,7 @@ mod tests {
         let csv = "\"Group\";\"Title\";\"Username\";\"Password\";\"URL\";\"Notes\"\n\"Root/Banque\";\"BNP\";\"u\";\"p\";\"bnp.fr\";\"\"\n";
         let (items, f) = parse(csv).unwrap();
         assert_eq!(f, "KeePass (CSV)");
-        assert_eq!(items[0].tags, vec!["Banque"]);
+        assert_eq!(items[0].folder, "Banque");
     }
 
     #[test]
@@ -392,7 +420,7 @@ mod tests {
            "login":{"username":"gamer","password":"pw","totp":null,"uris":[{"uri":"https://store.steampowered.com"}]}},
           {"type":3,"name":"Visa","card":{"cardholderName":"MOI","number":"4111","code":"123"}}]}"#;
         let (items, _) = parse(j).unwrap();
-        assert_eq!(items[0].tags, vec!["Jeux"]);
+        assert_eq!(items[0].folder, "Jeux");
         assert_eq!(items[0].urls.len(), 1);
         assert_eq!(items[1].kind, EntryKind::Card);
         assert!(items[1].fields.iter().any(|f| f.hidden));
@@ -410,7 +438,7 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].title, "Forum");
         assert_eq!(items[0].password, "a&b");
-        assert_eq!(items[0].tags, vec!["Web"]);
+        assert_eq!(items[0].folder, "Web");
     }
 
     #[test]

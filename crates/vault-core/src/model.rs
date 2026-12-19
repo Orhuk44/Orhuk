@@ -12,6 +12,27 @@ pub enum EntryKind {
     Login,
     Note,
     Card,
+    Identity,
+    Bookmark,
+}
+
+/// Identité utilisée pour remplir les formulaires (inscription, livraison…).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Identity {
+    pub civility: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub email: String,
+    pub phone: String,
+    pub company: String,
+    pub address1: String,
+    pub address2: String,
+    pub postal_code: String,
+    pub city: String,
+    pub region: String,
+    pub country: String,
+    pub birth_date: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -44,6 +65,9 @@ pub struct Entry {
     pub notes: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Dossier, chemin séparé par des « / » (ex. « Travail/Banque »).
+    #[serde(default)]
+    pub folder: String,
     /// Secret TOTP (base32) ou URI otpauth://
     #[serde(default)]
     pub totp: Option<String>,
@@ -51,6 +75,8 @@ pub struct Entry {
     pub favorite: bool,
     #[serde(default)]
     pub fields: Vec<CustomField>,
+    #[serde(default)]
+    pub identity: Option<Identity>,
     #[serde(default)]
     pub history: Vec<PasswordHistoryItem>,
     pub created: i64,
@@ -90,11 +116,19 @@ pub struct EntryInput {
     #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default)]
+    pub folder: String,
+    #[serde(default)]
     pub totp: Option<String>,
     #[serde(default)]
     pub favorite: bool,
     #[serde(default)]
     pub fields: Vec<CustomField>,
+    #[serde(default)]
+    pub identity: Option<Identity>,
+}
+
+fn clean_folder(f: &str) -> String {
+    f.split(['/', '\\']).map(str::trim).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("/")
 }
 
 fn clean_tags(tags: Vec<String>) -> Vec<String> {
@@ -120,9 +154,11 @@ impl Entry {
             urls: input.urls.into_iter().filter(|u| !u.trim().is_empty()).collect(),
             notes: input.notes,
             tags: clean_tags(input.tags),
+            folder: clean_folder(&input.folder),
             totp: input.totp.filter(|t| !t.trim().is_empty()),
             favorite: input.favorite,
             fields: input.fields,
+            identity: input.identity,
             history: Vec::new(),
             created: now,
             modified: now,
@@ -149,6 +185,8 @@ impl Entry {
         self.urls = input.urls.into_iter().filter(|u| !u.trim().is_empty()).collect();
         self.notes = input.notes;
         self.tags = clean_tags(input.tags);
+        self.folder = clean_folder(&input.folder);
+        self.identity = input.identity;
         self.totp = input.totp.filter(|t| !t.trim().is_empty());
         self.favorite = input.favorite;
         self.fields = input.fields;
@@ -166,6 +204,10 @@ impl Entry {
             || self.urls.iter().any(|u| u.to_lowercase().contains(&q))
             || self.tags.iter().any(|t| t.to_lowercase().contains(&q))
             || self.notes.to_lowercase().contains(&q)
+            || self.folder.to_lowercase().contains(&q)
+            || self.identity.as_ref().is_some_and(|i| {
+                [&i.first_name, &i.last_name, &i.email, &i.city, &i.company].iter().any(|f| f.to_lowercase().contains(&q))
+            })
     }
 
     /// Domaine principal des URL, pour le remplissage dans le navigateur.
@@ -254,6 +296,20 @@ impl VaultData {
         Ok(())
     }
 
+    /// Tous les dossiers, y compris les dossiers parents implicites.
+    pub fn all_folders(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for e in &self.entries {
+            let parts: Vec<&str> = e.folder.split('/').filter(|p| !p.is_empty()).collect();
+            for i in 1..=parts.len() {
+                out.push(parts[..i].join("/"));
+            }
+        }
+        out.sort_by_key(|f| f.to_lowercase());
+        out.dedup();
+        out
+    }
+
     /// Correspondance stricte, pour le remplissage automatique : la page doit être
     /// le domaine de l'entrée ou l'un de ses sous-domaines (jamais un parent).
     pub fn for_domain_strict(&self, host: &str) -> Vec<&Entry> {
@@ -305,6 +361,8 @@ mod tests {
         let mut v = VaultData::default();
         let id = v.add(login("Mail", "a", "https://mail.example.com")).id;
         assert_eq!(v.get(id).unwrap().tags, vec!["Perso", "web"]);
+        v.add(EntryInput { title: "x".into(), folder: " Travail / Banque/".into(), ..Default::default() });
+        assert_eq!(v.all_folders(), vec!["Travail", "Travail/Banque"]);
         v.update(id, login("Mail", "b", "mail.example.com")).unwrap();
         let e = v.get(id).unwrap();
         assert_eq!(e.history.len(), 1);
@@ -317,7 +375,7 @@ mod tests {
         assert_eq!(v.for_domain_strict("example.com").len(), 0);
         assert_eq!(v.for_domain_strict("mail.example.com.evil.net").len(), 0);
         v.delete(id).unwrap();
-        assert!(v.entries.is_empty());
+        assert_eq!(v.entries.len(), 1);
         assert_eq!(v.tombstones.len(), 1);
     }
 }

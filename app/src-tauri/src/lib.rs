@@ -14,6 +14,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -21,7 +22,10 @@ pub fn run() {
             app.manage(state.clone());
             start_auto_lock(app.handle().clone(), state.clone());
             #[cfg(desktop)]
-            bridge::start(state);
+            {
+                bridge::start(state, app.handle().clone());
+                register_global_shortcut(app)?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -31,6 +35,7 @@ pub fn run() {
             commands::lock,
             commands::touch,
             commands::list_entries,
+            commands::open_entry_url,
             commands::get_entry,
             commands::save_entry,
             commands::delete_entry,
@@ -61,6 +66,30 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Coffre-fort");
+}
+
+/// Ctrl+Maj+Espace : affiche la fenêtre et ouvre la recherche rapide.
+#[cfg(desktop)]
+fn register_global_shortcut(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+    let quick = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    app.handle().plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(move |app, shortcut, event| {
+                if shortcut == &quick && event.state() == ShortcutState::Pressed {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.unminimize();
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                    let _ = app.emit("quick-search", ());
+                }
+            })
+            .build(),
+    )?;
+    // Si le raccourci est déjà pris par une autre appli, on continue sans lui.
+    let _ = app.global_shortcut().register(quick);
+    Ok(())
 }
 
 /// Verrouille le coffre après la durée d'inactivité réglée.
