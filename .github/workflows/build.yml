@@ -3,7 +3,6 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -122,15 +121,30 @@ jobs:
 
   release:
     name: Publier la version
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Chaque push sur main publie (ou met à jour) la Release de la version
+    # indiquée dans app/package.json.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [windows, android, extension]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+      - name: Version
+        id: v
+        run: echo "tag=v$(jq -r .version app/package.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          name: Coffre-fort ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: dist/*
-          generate_release_notes: true
+          overwrite_files: true
+          body: |
+            Fichiers à télécharger :
+            - **Coffre-fort-portable.exe** : Windows, sans installation
+            - **Coffre-fort_*_x64-setup.exe** ou **.msi** : installeurs Windows
+            - **Coffre-fort.apk** : Android
+            - **coffre-fort-extension.zip** : extension navigateur (voir le README)
