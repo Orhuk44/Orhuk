@@ -21,6 +21,7 @@ export function setLang(v) {
 }
 
 const EN = {
+  "⇪ Verrouillage des majuscules activé": "⇪ Caps Lock is on",
   "↗ Ouvrir et remplir": "↗ Open and fill",
   "Versions précédentes": "Previous versions",
   "Historique des mots de passe": "Password history",

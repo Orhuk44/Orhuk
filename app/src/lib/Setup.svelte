@@ -66,7 +66,7 @@
     <h1>Coffre-fort</h1>
     <p class="muted">Tes mots de passe, chiffrés sur ton appareil.</p>
     <VaultSwitcher compact onChanged={onDone} />
-    <div class="row" style="margin:16px 0 4px">
+    <div class="row modes" style="margin:16px 0 4px">
       <button class:primary={mode === "create"} onclick={() => (mode = "create")}>Nouveau coffre</button>
       <button class:primary={mode === "restore"} onclick={() => (mode = "restore")}>Depuis GitHub</button>
       <button class:primary={mode === "file"} onclick={() => (mode = "file")}>Depuis une sauvegarde</button>
@@ -117,5 +117,7 @@
 </div>
 
 <style>
+  .modes { flex-wrap: wrap; }
+  .modes button { flex: 1 1 auto; min-width: 0; }
   .filebtn { display: inline-block; margin: 0; color: var(--text); font-size: 14px; background: var(--bg3); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 </style>

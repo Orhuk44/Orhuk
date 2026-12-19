@@ -7,6 +7,8 @@
   let mode = $state(status.pin_enabled ? "pin" : "password");
   let pw = $state(""), code = $state(""), pin = $state(""), err = $state(""), busy = $state(false);
   let rec = $state(""), np = $state(""), np2 = $state("");
+  let caps = $state(false);
+  const capsCheck = (e) => { if (e.getModifierState) caps = e.getModifierState("CapsLock"); };
 
   async function run(fn) {
     err = ""; busy = true;
@@ -51,7 +53,8 @@
       <form onsubmit={submitPw}>
         <label for="pw">Mot de passe maître</label>
         <!-- svelte-ignore a11y_autofocus -->
-        <input id="pw" type="password" bind:value={pw} autofocus autocomplete="current-password" />
+        <input id="pw" type="password" bind:value={pw} autofocus autocomplete="current-password" onkeydown={capsCheck} onkeyup={capsCheck} />
+        {#if caps}<div class="error" style="margin-top:4px">⇪ Verrouillage des majuscules activé</div>{/if}
         {#if status.totp_required}
           <label for="code">Code de ton application 2FA</label>
           <input id="code" bind:value={code} inputmode="numeric" maxlength="8" autocomplete="one-time-code" />
