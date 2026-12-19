@@ -24,6 +24,8 @@ pub struct Status {
     pub unlocked: bool,
     pub totp_required: bool,
     pub path: String,
+    pub pin_enabled: bool,
+    pub has_recovery: bool,
 }
 
 #[tauri::command]
@@ -33,8 +35,10 @@ pub fn status(state: State<AppState>) -> R<Status> {
     Ok(Status {
         exists: file.is_some(),
         unlocked: s.vault.lock().unwrap().is_some(),
-        totp_required: file.map(|f| f.header.totp).unwrap_or(false),
+        totp_required: file.as_ref().map(|f| f.header.totp).unwrap_or(false),
+        has_recovery: file.as_ref().map(|f| f.header.has_recovery()).unwrap_or(false),
         path: s.vault_path().display().to_string(),
+        pin_enabled: s.pin_path().exists(),
     })
 }
 
@@ -507,13 +511,7 @@ pub struct TotpSetup {
 pub fn totp_setup_begin() -> R<TotpSetup> {
     let secret = totp::new_secret();
     let uri = totp::provisioning_uri(&secret, "coffre");
-    let qr = qrcode::QrCode::new(uri.as_bytes()).map_err(e)?;
-    let qr_svg = qr
-        .render::<qrcode::render::svg::Color>()
-        .min_dimensions(220, 220)
-        .dark_color(qrcode::render::svg::Color("#000000"))
-        .light_color(qrcode::render::svg::Color("#ffffff"))
-        .build();
+    let qr_svg = qr_svg(&uri)?;
     Ok(TotpSetup { secret, uri, qr_svg })
 }
 
@@ -542,4 +540,117 @@ pub fn totp_disable(state: State<AppState>, code: String) -> R<()> {
 #[tauri::command]
 pub fn is_desktop() -> bool {
     cfg!(desktop)
+}
+
+// --- Clé de récupération (kit d'urgence) --------------------------------------
+
+#[tauri::command]
+pub fn recovery_create(state: State<AppState>) -> R<String> {
+    state.0.mutate(|v| v.new_recovery_key().map_err(e))
+}
+
+#[tauri::command]
+pub fn recovery_remove(state: State<AppState>) -> R<()> {
+    state.0.mutate(|v| {
+        v.remove_recovery_key();
+        Ok(())
+    })
+}
+
+/// Mot de passe oublié : déverrouille avec la clé de récupération et définit un nouveau mot de passe.
+#[tauri::command]
+pub async fn recover_and_reset(state: State<'_, AppState>, code: String, new_password: String) -> R<()> {
+    let s = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let enc = s.read_file()?.ok_or("Aucun coffre")?;
+        let mut v = enc.unlock_with_recovery(&code).map_err(e)?;
+        v.change_password(&new_password).map_err(e)?;
+        let sealed = v.seal().map_err(e)?;
+        s.write_file(&sealed)?;
+        let _ = std::fs::remove_file(s.pin_path());
+        *s.vault.lock().unwrap() = Some(v);
+        s.touch();
+        Ok(())
+    })
+    .await
+    .map_err(e)?
+}
+
+// --- Déverrouillage rapide par code PIN (propre à l'appareil) -----------------
+
+#[tauri::command]
+pub async fn pin_set(state: State<'_, AppState>, pin: String) -> R<()> {
+    let s = state.0.clone();
+    let key = s.with_vault(|v| Ok(v.data_key().clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let blob = vault_core::vault::PinBlob::new(&pin, &key).map_err(e)?;
+        std::fs::write(s.pin_path(), serde_json::to_string(&blob).map_err(e)?).map_err(e)
+    })
+    .await
+    .map_err(e)?
+}
+
+#[tauri::command]
+pub fn pin_clear(state: State<AppState>) -> R<()> {
+    let _ = std::fs::remove_file(state.0.pin_path());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn unlock_pin(state: State<'_, AppState>, pin: String) -> R<()> {
+    let s = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = s.pin_path();
+        let raw = std::fs::read_to_string(&path).map_err(|_| "Code PIN non configuré".to_string())?;
+        let mut blob: vault_core::vault::PinBlob = serde_json::from_str(&raw).map_err(e)?;
+        match blob.open(&pin) {
+            Ok(key) => {
+                let enc = s.read_file()?.ok_or("Aucun coffre")?;
+                let v = enc.unlock_with_data_key(&key).map_err(e)?;
+                blob.attempts_left = 3;
+                let _ = std::fs::write(&path, serde_json::to_string(&blob).map_err(e)?);
+                *s.vault.lock().unwrap() = Some(v);
+                s.touch();
+                Ok(())
+            }
+            Err(_) => {
+                blob.attempts_left = blob.attempts_left.saturating_sub(1);
+                if blob.attempts_left == 0 {
+                    let _ = std::fs::remove_file(&path);
+                    Err("Code PIN incorrect. Trop d'essais : utilise ton mot de passe maître.".into())
+                } else {
+                    let _ = std::fs::write(&path, serde_json::to_string(&blob).map_err(e)?);
+                    Err(format!("Code PIN incorrect ({} essai(s) restant(s))", blob.attempts_left))
+                }
+            }
+        }
+    })
+    .await
+    .map_err(e)?
+}
+
+/// Lit un QR code dans une image (capture d'écran d'un QR 2FA ou de transfert).
+#[tauri::command]
+pub fn decode_qr_image(data_base64: String) -> R<String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data_base64.trim()).map_err(e)?;
+    let img = image::load_from_memory(&bytes).map_err(|err| format!("Image illisible : {err}"))?.to_luma8();
+    let mut prepared = rqrr::PreparedImage::prepare(img);
+    for grid in prepared.detect_grids() {
+        if let Ok((_, content)) = grid.decode() {
+            return Ok(content);
+        }
+    }
+    Err("Aucun QR code trouvé dans l'image".into())
+}
+
+/// Rendu SVG d'un QR code (fond blanc).
+pub fn qr_svg(text: &str) -> R<String> {
+    let qr = qrcode::QrCode::new(text.as_bytes()).map_err(e)?;
+    Ok(qr
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(240, 240)
+        .dark_color(qrcode::render::svg::Color("#000000"))
+        .light_color(qrcode::render::svg::Color("#ffffff"))
+        .build())
 }

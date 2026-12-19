@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { call, notify } from "../api.svelte.js";
+  import { call, notify, scanQr, qrFromFile } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
   import { KINDS, IDENTITY_FIELDS, emptyIdentity } from "./kinds.js";
 
@@ -17,6 +17,19 @@
       tagText = e.tags.join(", ");
     }
   });
+
+  let desktop = $state(true);
+  onMount(async () => (desktop = await call("is_desktop")));
+  function applyOtp(t) {
+    if (!t?.startsWith("otpauth://")) { err = "Ce QR code n'est pas un code 2FA (otpauth://)"; return; }
+    f.totp = t; err = "";
+    notify("Clé 2FA ajoutée");
+  }
+  async function scanOtp() { try { applyOtp(await scanQr()); } catch (x) { err = x; } }
+  async function otpFromImage(ev) {
+    const file = ev.currentTarget.files?.[0]; ev.currentTarget.value = "";
+    if (file) try { applyOtp(await qrFromFile(file)); } catch (x) { err = x; }
+  }
 
   async function gen() {
     f.password = await call("generate_password", {
@@ -113,7 +126,11 @@
 
   {#if f.kind === "login"}
     <label for="totp">Clé 2FA (TOTP) : secret base32 ou lien otpauth://</label>
-    <input id="totp" class="mono" bind:value={f.totp} placeholder="JBSWY3DPEHPK3PXP" autocomplete="off" />
+    <div class="row">
+      <input id="totp" class="mono grow" bind:value={f.totp} placeholder="JBSWY3DPEHPK3PXP" autocomplete="off" />
+      {#if !desktop}<button type="button" class="icon" onclick={scanOtp} title="Scanner le QR code">📷</button>{/if}
+      <label class="filebtn" title="Lire le QR code d'une capture d'écran">🖼️<input type="file" accept="image/*" onchange={otpFromImage} hidden /></label>
+    </div>
   {/if}
 
   <label for="fields">Champs personnalisés</label>
@@ -150,6 +167,7 @@
 
 <style>
   .wrap { padding: 22px 24px 40px; }
+  .filebtn { margin: 0; color: var(--text); font-size: 14px; background: var(--bg3); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
   .kinds button { font-size: 18px; padding: 6px 12px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
   .grid2 .wide { grid-column: 1 / 3; }

@@ -39,3 +39,21 @@ export const strengthLabel = {
   strong: "Fort",
   verystrong: "Très fort",
 };
+
+/** Scanne un QR code avec la caméra (Android) ; renvoie le texte ou null. */
+export async function scanQr() {
+  const { scan, Format, requestPermissions, checkPermissions } = await import("@tauri-apps/plugin-barcode-scanner");
+  let perm = await checkPermissions();
+  if (perm !== "granted") perm = await requestPermissions();
+  if (perm !== "granted") throw "Autorise l'accès à la caméra pour scanner";
+  const r = await scan({ windowed: false, formats: [Format.QRCode] });
+  return r?.content ?? null;
+}
+
+/** Lit un QR code dans un fichier image choisi par l'utilisateur. */
+export async function qrFromFile(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return call("decode_qr_image", { dataBase64: btoa(bin) });
+}

@@ -1,31 +1,70 @@
 <script>
   import { call } from "../api.svelte.js";
-  let { totpRequired, onDone } = $props();
-  let pw = $state(""), code = $state(""), err = $state(""), busy = $state(false);
+  import Strength from "./Strength.svelte";
+  let { status, onDone } = $props();
+  let mode = $state(status.pin_enabled ? "pin" : "password");
+  let pw = $state(""), code = $state(""), pin = $state(""), err = $state(""), busy = $state(false);
+  let rec = $state(""), np = $state(""), np2 = $state("");
 
-  async function submit(e) {
-    e.preventDefault();
+  async function run(fn) {
     err = ""; busy = true;
-    try {
-      await call("unlock", { password: pw, totpCode: totpRequired ? code : null });
-      pw = ""; code = "";
-      onDone();
-    } catch (x) { err = x; } finally { busy = false; }
+    try { await fn(); onDone(); } catch (x) { err = x; } finally { busy = false; }
   }
+  const submitPw = (e) => { e.preventDefault(); run(() => call("unlock", { password: pw, totpCode: status.totp_required ? code : null })); };
+  const submitPin = (e) => { e.preventDefault(); run(async () => { try { await call("unlock_pin", { pin }); } finally { pin = ""; } }); };
+  const submitRec = (e) => {
+    e.preventDefault();
+    if (np !== np2) { err = "Les deux mots de passe ne correspondent pas"; return; }
+    run(() => call("recover_and_reset", { code: rec, newPassword: np }));
+  };
 </script>
 
 <div class="center">
-  <form class="card" style="width:min(380px,100%)" onsubmit={submit}>
+  <div class="card" style="width:min(400px,100%)">
     <div style="text-align:center;font-size:40px">🔒</div>
     <h1 style="text-align:center">Coffre verrouillé</h1>
-    <label for="pw">Mot de passe maître</label>
-    <!-- svelte-ignore a11y_autofocus -->
-    <input id="pw" type="password" bind:value={pw} autofocus autocomplete="current-password" />
-    {#if totpRequired}
-      <label for="code">Code de ton application 2FA</label>
-      <input id="code" bind:value={code} inputmode="numeric" maxlength="8" autocomplete="one-time-code" />
+
+    {#if mode === "pin"}
+      <form onsubmit={submitPin}>
+        <label for="pin">Code PIN</label>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input id="pin" type="password" inputmode="numeric" bind:value={pin} autofocus maxlength="12" style="text-align:center;font-size:22px;letter-spacing:.3em" />
+        <button class="primary" style="width:100%;margin-top:16px" disabled={busy || pin.length < 4}>{busy ? "…" : "Déverrouiller"}</button>
+      </form>
+      <button class="ghost link" onclick={() => { mode = "password"; err = ""; }}>Utiliser le mot de passe maître</button>
+    {:else if mode === "password"}
+      <form onsubmit={submitPw}>
+        <label for="pw">Mot de passe maître</label>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input id="pw" type="password" bind:value={pw} autofocus autocomplete="current-password" />
+        {#if status.totp_required}
+          <label for="code">Code de ton application 2FA</label>
+          <input id="code" bind:value={code} inputmode="numeric" maxlength="8" autocomplete="one-time-code" />
+        {/if}
+        <button class="primary" style="width:100%;margin-top:16px" disabled={busy || !pw}>{busy ? "Déverrouillage…" : "Déverrouiller"}</button>
+      </form>
+      <div class="row" style="justify-content:space-between">
+        {#if status.pin_enabled}<button class="ghost link" onclick={() => { mode = "pin"; err = ""; }}>Code PIN</button>{:else}<span></span>{/if}
+        {#if status.has_recovery}<button class="ghost link" onclick={() => { mode = "recovery"; err = ""; }}>Mot de passe oublié ?</button>{/if}
+      </div>
+    {:else}
+      <form onsubmit={submitRec}>
+        <p class="muted">Saisis la clé de récupération de ton kit d'urgence, puis choisis un nouveau mot de passe maître.</p>
+        <label for="rec">Clé de récupération</label>
+        <input id="rec" class="mono" bind:value={rec} placeholder="XXXX-XXXX-XXXX-…" autocomplete="off" />
+        <label for="np">Nouveau mot de passe maître</label>
+        <input id="np" type="password" bind:value={np} autocomplete="new-password" />
+        <Strength password={np} />
+        <label for="np2">Confirmer</label>
+        <input id="np2" type="password" bind:value={np2} autocomplete="new-password" />
+        <button class="primary" style="width:100%;margin-top:16px" disabled={busy || !rec || !np}>{busy ? "…" : "Récupérer le coffre"}</button>
+      </form>
+      <button class="ghost link" onclick={() => { mode = "password"; err = ""; }}>Retour</button>
     {/if}
-    <button class="primary" style="width:100%;margin-top:16px" disabled={busy || !pw}>{busy ? "Déverrouillage…" : "Déverrouiller"}</button>
     {#if err}<div class="error">{err}</div>{/if}
-  </form>
+  </div>
 </div>
+
+<style>
+  .link { color: var(--accent); margin-top: 10px; padding: 6px 4px; font-size: 13px; }
+</style>

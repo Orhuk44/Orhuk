@@ -148,6 +148,7 @@ pub struct SyncResult {
     pub stats: MergeStats,
     pub uploaded: bool,
     pub created_remote: bool,
+    pub password_changed: bool,
 }
 
 async fn sync_inner(state: &AppState, password: Option<String>) -> R<SyncResult> {
@@ -167,6 +168,8 @@ async fn sync_inner(state: &AppState, password: Option<String>) -> R<SyncResult>
                         "Le coffre en ligne utilise un autre mot de passe maître : saisis-le pour fusionner".to_string()
                     })?;
                     result.stats = merge(&mut v.data, &rdata);
+                    // Mot de passe changé sur un autre appareil : on reprend ses enveloppes.
+                    result.password_changed = v.adopt_keys_from(renc);
                     Some(sha.clone())
                 }
                 None => {
@@ -248,4 +251,13 @@ pub async fn sync_restore(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// QR code de transfert vers un autre appareil : dépôt, fichier et jeton.
+/// Le mot de passe maître n'y figure pas.
+#[tauri::command]
+pub fn sync_transfer_qr(state: State<AppState>) -> R<String> {
+    let cfg = state.0.with_vault(|v| v.data.settings.sync.clone().ok_or_else(|| "Active d'abord la synchro".to_string()))?;
+    let payload = serde_json::json!({"t": "coffre-fort-sync", "repo": cfg.repo, "path": cfg.path, "token": cfg.token});
+    crate::commands::qr_svg(&payload.to_string())
 }

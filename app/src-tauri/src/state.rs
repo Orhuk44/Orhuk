@@ -37,6 +37,10 @@ impl Inner {
         self.dir.join("coffre.cfv")
     }
 
+    pub fn pin_path(&self) -> PathBuf {
+        self.dir.join("pin.json")
+    }
+
     pub fn touch(&self) {
         *self.last_activity.lock().unwrap() = Instant::now();
     }

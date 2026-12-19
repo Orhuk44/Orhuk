@@ -22,6 +22,8 @@ pub fn run() {
         tauri_plugin_autostart::MacosLauncher::LaunchAgent,
         Some(vec!["--minimized"]),
     ));
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     builder
         .setup(|app| {
             let dir = data_dir(app)?;
@@ -70,6 +72,14 @@ pub fn run() {
             commands::totp_setup_confirm,
             commands::totp_disable,
             commands::is_desktop,
+            commands::decode_qr_image,
+            sync::sync_transfer_qr,
+            commands::recovery_create,
+            commands::recovery_remove,
+            commands::recover_and_reset,
+            commands::pin_set,
+            commands::pin_clear,
+            commands::unlock_pin,
             sync::sync_now,
             sync::sync_configure,
             sync::sync_disable,

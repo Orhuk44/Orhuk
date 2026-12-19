@@ -1,5 +1,6 @@
 <script>
-  import { call } from "../api.svelte.js";
+  import { onMount } from "svelte";
+  import { call, scanQr, qrFromFile } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
   let { onDone } = $props();
 
@@ -16,6 +17,22 @@
       await call("create_vault", { password: pw });
       onDone();
     } catch (x) { err = x; } finally { busy = false; }
+  }
+
+  let desktop = $state(true);
+  onMount(async () => (desktop = await call("is_desktop")));
+  function applyTransfer(text) {
+    try {
+      const j = JSON.parse(text);
+      if (j.t !== "coffre-fort-sync") throw 0;
+      repo = j.repo; path = j.path; token = j.token;
+      err = "";
+    } catch { err = "Ce QR code ne vient pas de Coffre-fort"; }
+  }
+  async function scan() { try { const t = await scanQr(); if (t) applyTransfer(t); } catch (x) { err = x; } }
+  async function fromImage(ev) {
+    const f = ev.currentTarget.files?.[0]; ev.currentTarget.value = "";
+    if (f) try { applyTransfer(await qrFromFile(f)); } catch (x) { err = x; }
   }
 
   async function restore(e) {
@@ -49,6 +66,11 @@
       </form>
     {:else}
       <form onsubmit={restore}>
+        <p class="muted" style="font-size:13px">Sur le PC : Réglages → Synchronisation → « Transférer vers un autre appareil », puis scanne le QR code.</p>
+        <div class="row">
+          {#if !desktop}<button type="button" class="primary" onclick={scan}>📷 Scanner le QR du PC</button>{/if}
+          <label class="filebtn">🖼️ Depuis une image<input type="file" accept="image/*" onchange={fromImage} hidden /></label>
+        </div>
         <label for="repo">Dépôt GitHub privé (propriétaire/nom)</label>
         <input id="repo" bind:value={repo} placeholder="Orhuk44/coffre-sync" />
         <label for="path">Fichier dans le dépôt</label>
@@ -65,3 +87,7 @@
     {#if err}<div class="error">{err}</div>{/if}
   </div>
 </div>
+
+<style>
+  .filebtn { display: inline-block; margin: 0; color: var(--text); font-size: 14px; background: var(--bg3); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+</style>

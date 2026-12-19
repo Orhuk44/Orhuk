@@ -4,6 +4,7 @@
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { call, notify, copyText } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
+  import RecoveryKit from "./RecoveryKit.svelte";
 
   let { onChanged } = $props();
   let s = $state(null);
@@ -76,6 +77,10 @@
       await load(); onChanged();
     } catch (e) { notify(e, "error"); } finally { syncBusy = false; }
   }
+  let transferQr = $state(null);
+  async function showTransfer() {
+    try { transferQr = await call("sync_transfer_qr"); } catch (e) { notify(e, "error"); }
+  }
   async function disableSync() {
     await call("sync_disable");
     notify("Synchro désactivée (le fichier reste sur GitHub)");
@@ -104,6 +109,21 @@
     if (p) { await call("export_backup", { path: p }); notify("Sauvegarde chiffrée créée"); }
   }
 
+  // Récupération et code PIN
+  let status = $state(null), kitCode = $state(null), newPin = $state("");
+  async function loadStatus() { status = await call("status"); }
+  onMount(loadStatus);
+  async function createRecovery() {
+    if (status?.has_recovery && !(await ask("Créer une nouvelle clé de récupération ? L'ancienne ne fonctionnera plus.", { title: "Kit d'urgence", kind: "warning" }))) return;
+    kitCode = await call("recovery_create");
+    await loadStatus(); onChanged();
+  }
+  async function setPin() {
+    try { await call("pin_set", { pin: newPin }); newPin = ""; notify("Code PIN activé sur cet appareil"); await loadStatus(); }
+    catch (e) { notify(e, "error"); }
+  }
+  async function clearPin() { await call("pin_clear"); notify("Code PIN désactivé"); await loadStatus(); }
+
   let autostart = $state(false);
   onMount(async () => {
     if (await call("is_desktop")) {
@@ -127,6 +147,7 @@
 </script>
 
 <h2>Réglages</h2>
+{#if kitCode}<RecoveryKit code={kitCode} onClose={() => (kitCode = null)} />{/if}
 {#if s}
 <div class="stack">
   <section class="card">
@@ -160,6 +181,23 @@
   </section>
 
   <section class="card">
+    <h3>Kit d'urgence et déverrouillage rapide</h3>
+    {#if status}
+      <p>{status.has_recovery ? "✅ Une clé de récupération existe." : "⚠️ Aucune clé de récupération : si tu oublies ton mot de passe maître, le coffre sera perdu."}</p>
+      <button class:primary={!status.has_recovery} onclick={createRecovery}>{status.has_recovery ? "Générer une nouvelle clé" : "Créer mon kit d'urgence"}</button>
+      <h3 style="margin-top:20px">Code PIN (cet appareil seulement)</h3>
+      <p class="muted">Déverrouille plus vite avec un code PIN. Après 3 erreurs, le mot de passe maître est exigé.</p>
+      {#if status.pin_enabled}
+        <p>✅ Code PIN actif.</p>
+        <button class="danger" onclick={clearPin}>Désactiver le code PIN</button>
+      {:else}
+        <div class="row"><input type="password" inputmode="numeric" bind:value={newPin} placeholder="4 chiffres ou plus" maxlength="12" style="width:180px" />
+        <button onclick={setPin} disabled={newPin.length < 4}>Activer</button></div>
+      {/if}
+    {/if}
+  </section>
+
+  <section class="card">
     <h3>Mot de passe maître</h3>
     <input type="password" bind:value={cur} placeholder="Mot de passe actuel" />
     <input type="password" bind:value={np} placeholder="Nouveau (10 caractères min.)" style="margin-top:8px" />
@@ -172,7 +210,15 @@
     <h3>Synchronisation (GitHub)</h3>
     {#if s.sync_repo}
       <p>✅ Synchronisé avec <b>{s.sync_repo}</b> / {s.sync_path}<br /><span class="muted">Dernière synchro : {fmt(s.last_sync)}</span></p>
-      <button class="danger" onclick={disableSync}>Désactiver sur cet appareil</button>
+      <div class="row wrap">
+        <button onclick={showTransfer}>📱 Transférer vers un autre appareil</button>
+        <button class="danger" onclick={disableSync}>Désactiver sur cet appareil</button>
+      </div>
+      {#if transferQr}
+        <p class="muted">Sur le téléphone, au premier lancement : « Récupérer depuis GitHub » → « Scanner le QR du PC ». Ce QR contient le jeton GitHub (pas ton mot de passe maître) : ne le montre à personne.</p>
+        <div class="qr">{@html transferQr}</div>
+        <div><button style="margin-top:8px" onclick={() => (transferQr = null)}>Masquer le QR code</button></div>
+      {/if}
     {:else}
       <p class="muted">Seul le fichier chiffré est envoyé. Crée un dépôt <b>privé</b> dédié (ex. coffre-sync), puis un
         jeton « fine-grained » limité à ce dépôt avec la permission <i>Contents : Read and write</i>

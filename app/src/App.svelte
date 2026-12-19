@@ -34,7 +34,7 @@
 {:else if !status.exists}
   <Setup onDone={refresh} />
 {:else if !status.unlocked}
-  <Unlock totpRequired={status.totp_required} onDone={refresh} />
+  <Unlock {status} onDone={refresh} />
 {:else}
   <Vault onLock={refresh} />
 {/if}

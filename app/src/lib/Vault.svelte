@@ -53,6 +53,7 @@
         } else throw e;
       }
       const s = r.stats;
+      if (r.password_changed) notify("Ton mot de passe maître a été changé sur un autre appareil : utilise le nouveau la prochaine fois.");
       if (!silent || s.added + s.updated + s.deleted > 0)
         notify(r.created_remote ? "Coffre envoyé sur GitHub" : `Synchronisé (+${s.added} ~${s.updated} −${s.deleted})`);
       await load();
