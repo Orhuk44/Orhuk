@@ -133,18 +133,7 @@ pub async fn unlock_bio(app: AppHandle, state: State<'_, AppState>) -> Result<()
         };
         let bytes = B64.decode(key_b64.trim()).map_err(|e| e.to_string())?;
         let key = Key::from_slice(&bytes).ok_or("Clé invalide")?;
-        let enc = s.read_file()?.ok_or("Aucun coffre")?;
-        let v = match enc.unlock_with_data_key(&key) {
-            Ok(v) => v,
-            Err(_) => {
-                // Mot de passe changé depuis : la clé enregistrée n'est plus valable.
-                let _ = std::fs::remove_file(s.bio_path());
-                return Err("Le coffre a changé : déverrouille avec ton mot de passe puis réactive l'option".into());
-            }
-        };
-        *s.vault.lock().unwrap() = Some(v);
-        s.touch();
-        Ok(())
+        s.unlock_data_key(&key)
     })
     .await
     .map_err(|e| e.to_string())?

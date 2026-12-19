@@ -49,7 +49,7 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 ## 1.1–1.2 ✅ (sauf mention contraire)
 
 ### Android au quotidien
-- ⬜ Service de remplissage automatique Android (applis et navigateurs) : demande du code Kotlin natif (Autofill Framework)
+- ✅ (1.3) Service de remplissage automatique Android (applis et navigateurs) : empreinte, PIN ou mot de passe, association app ↔ entrée, enregistrement des nouveaux identifiants, code 2FA copié
 - ✅ Déverrouillage par empreinte sur Android (clé protégée par le Keystore du téléphone)
 - ⬜ Export et partage sécurisé depuis le téléphone (enregistrement via le sélecteur de fichiers Android)
 - ⬜ Synchro automatique à l'ouverture et en arrière-plan sur le téléphone

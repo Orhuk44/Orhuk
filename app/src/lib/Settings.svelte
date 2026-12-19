@@ -28,6 +28,18 @@
     try { agent = await call("ssh_agent_set", { enabled: !agent.enabled }); notify(agent.enabled ? "Agent SSH activé" : "Agent SSH désactivé"); }
     catch (e) { notify(e, "error"); }
   }
+  let autofill = $state(null);
+  const refreshAutofill = () => call("autofill_status").then((a) => (autofill = a)).catch(() => {});
+  refreshAutofill();
+  // Revient de l'écran des paramètres d'Android : met l'état à jour.
+  onMount(() => {
+    const f = () => { if (!document.hidden) refreshAutofill(); };
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  });
+  async function openAutofill() {
+    try { await call("autofill_settings"); } catch (e) { notify(e, "error"); }
+  }
   let bio = $state(null);
   call("bio_status").then((b) => (bio = b)).catch(() => {});
   let backup = $state(null);
@@ -277,6 +289,20 @@
       <button onclick={begin2fa}>Activer la 2FA</button>
     {/if}
   </section>
+
+  {#if autofill?.supported}
+    <section class="card">
+      <h3>Remplissage automatique dans les apps</h3>
+      <p class="muted">Coffre-fort propose tes identifiants dans les applications et les navigateurs du téléphone. Coffre verrouillé, il demande ton empreinte, ton code PIN ou ton mot de passe maître. Il propose aussi d'enregistrer les nouveaux identifiants.</p>
+      {#if autofill.enabled}
+        <p>✅ Un service de saisie automatique est actif. S'il ne s'agit pas de Coffre-fort, choisis-le ci-dessous.</p>
+        <button onclick={openAutofill}>Changer de service</button>
+      {:else}
+        <button class="primary" onclick={openAutofill}>Activer le remplissage automatique</button>
+      {/if}
+      <p class="muted" style="margin-top:10px">Dans Chrome : Paramètres › Saisie automatique › « Utiliser un autre service » pour qu'il passe par Coffre-fort.</p>
+    </section>
+  {/if}
 
   <section class="card">
     <h3>Kit d'urgence et déverrouillage rapide</h3>

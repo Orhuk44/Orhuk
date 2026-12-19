@@ -762,12 +762,14 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "coffre-fort"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
  "getrandom 0.2.17",
  "image",
+ "jni 0.21.1",
+ "ndk-context",
  "pbkdf2",
  "qrcode",
  "reqwest 0.12.28",
@@ -5903,7 +5905,7 @@ dependencies = [
 
 [[package]]
 name = "vault-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",

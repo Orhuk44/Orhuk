@@ -539,6 +539,46 @@ impl VaultData {
     /// Entrées dont une URL correspond au domaine donné (ou à un parent).
     /// Correspondance large (choix manuel dans l'extension) : même domaine enregistrable
     /// (ex. `accounts.google.com` et `mail.google.com`), d'après la liste publique des suffixes.
+    /// Entrées pour une application Android : d'abord celles liées à l'app
+    /// (`androidapp://paquet`, format Bitwarden), puis celles dont le site
+    /// ressemble au nom du paquet (`com.instagram.android` → instagram.com).
+    pub fn for_android_app(&self, package: &str) -> Vec<&Entry> {
+        let package = package.trim().to_lowercase();
+        if package.is_empty() {
+            return Vec::new();
+        }
+        let link = format!("androidapp://{package}");
+        let mut exact: Vec<&Entry> = self
+            .active()
+            .filter(|e| e.urls.iter().any(|u| u.trim().to_lowercase() == link))
+            .collect();
+        if !exact.is_empty() {
+            return exact;
+        }
+        const GENERIC: &[&str] = &[
+            "com", "org", "net", "fr", "io", "app", "android", "mobile", "client", "apps", "www", "google", "mobileapp",
+        ];
+        let parts: Vec<&str> = package.split('.').collect();
+        // Domaine inversé : com.exemple.app → exemple.com
+        let reversed = if parts.len() >= 2 { Some(format!("{}.{}", parts[1], parts[0])) } else { None };
+        let labels: Vec<&str> = parts.iter().copied().filter(|p| p.len() >= 4 && !GENERIC.contains(p)).collect();
+        exact.extend(self.active().filter(|e| {
+            e.kind == EntryKind::Login
+                && e.domains().iter().any(|d| {
+                    if d.starts_with(&package) {
+                        return false;
+                    }
+                    let Some(site) = registrable(d) else { return false };
+                    if reversed.as_deref() == Some(site.as_str()) {
+                        return true;
+                    }
+                    let label = site.split('.').next().unwrap_or("").replace('-', "");
+                    labels.iter().any(|l| *l == label)
+                })
+        }));
+        exact
+    }
+
     pub fn for_domain(&self, host: &str) -> Vec<&Entry> {
         let host = host.trim_start_matches("www.").to_lowercase();
         if host.is_empty() {
@@ -593,6 +633,24 @@ mod tests {
         assert_eq!(v.for_domain("www.example.co.uk").len(), 1);
         assert_eq!(v.for_domain("other.co.uk").len(), 0);
         assert_eq!(registrable("mail.google.co.uk").as_deref(), Some("google.co.uk"));
+    }
+
+    #[test]
+    fn android_app_matching() {
+        let mut v = VaultData::default();
+        v.add(login("Insta", "a", "https://www.instagram.com"));
+        v.add(login("FB", "b", "https://m.facebook.com"));
+        v.add(login("Banque", "c", "https://credit-agricole.fr"));
+        assert_eq!(v.for_android_app("com.instagram.android").len(), 1);
+        assert_eq!(v.for_android_app("com.facebook.katana")[0].title, "FB");
+        assert_eq!(v.for_android_app("fr.creditagricole.banxs").len(), 1);
+        assert_eq!(v.for_android_app("com.android.chrome").len(), 0);
+        assert_eq!(v.for_android_app("").len(), 0);
+        // Un lien explicite l'emporte sur les ressemblances.
+        v.add(login("Insta pro", "d", "androidapp://com.instagram.android"));
+        let m = v.for_android_app("com.instagram.android");
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].title, "Insta pro");
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! État partagé de l'application : coffre déverrouillé, chemin, activité.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 use vault_core::{EncryptedVault, UnlockedVault};
 
@@ -39,7 +39,15 @@ impl Default for VaultIndex {
 #[derive(Clone)]
 pub struct AppState(pub Arc<Inner>);
 
+static SHARED: OnceLock<AppState> = OnceLock::new();
+
 impl AppState {
+    /// État unique du processus, partagé entre la fenêtre et le service de
+    /// remplissage automatique d'Android (qui peut démarrer sans la fenêtre).
+    pub fn shared(dir: PathBuf) -> Self {
+        SHARED.get_or_init(|| AppState::new(dir)).clone()
+    }
+
     pub fn new(dir: PathBuf) -> Self {
         let current = std::fs::read_to_string(dir.join("coffres.json"))
             .ok()
@@ -163,5 +171,89 @@ impl Inner {
         drop(g);
         let _ = crate::backup::run(self, false);
         Ok(out)
+    }
+
+    /// Déverrouille avec le mot de passe maître (et le code 2FA s'il est activé).
+    pub fn unlock_password(&self, password: &str, totp_code: Option<&str>) -> Result<(), String> {
+        // Ralentit les tentatives répétées.
+        let fails = self.failed_unlocks.load(Ordering::SeqCst);
+        if fails >= 3 {
+            std::thread::sleep(std::time::Duration::from_secs((fails as u64 - 2).min(30)));
+        }
+        let enc = self.read_file()?.ok_or("Aucun coffre")?;
+        let res = enc.unlock(password).and_then(|v| v.verify_totp(totp_code).map(|_| v));
+        match res {
+            Ok(mut v) => {
+                self.failed_unlocks.store(0, Ordering::SeqCst);
+                // Vide la corbeille des éléments de plus de 30 jours.
+                if v.data.purge_trash(30 * 24 * 3600 * 1000) > 0 {
+                    if let Ok(enc) = v.seal() {
+                        let _ = self.write_file(&enc);
+                    }
+                }
+                *self.vault.lock().unwrap() = Some(v);
+                self.touch();
+                Ok(())
+            }
+            Err(err) => {
+                self.failed_unlocks.fetch_add(1, Ordering::SeqCst);
+                Err(err.to_string())
+            }
+        }
+    }
+
+    /// Déverrouille avec le code PIN de l'appareil (3 essais).
+    pub fn unlock_pin(&self, pin: &str) -> Result<(), String> {
+        let path = self.pin_path();
+        let raw = std::fs::read_to_string(&path).map_err(|_| "Code PIN non configuré".to_string())?;
+        let mut blob: vault_core::vault::PinBlob = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        match blob.open(pin) {
+            Ok(key) => {
+                let enc = self.read_file()?.ok_or("Aucun coffre")?;
+                let v = enc.unlock_with_data_key(&key).map_err(|e| e.to_string())?;
+                blob.attempts_left = 3;
+                let _ = std::fs::write(&path, serde_json::to_string(&blob).map_err(|e| e.to_string())?);
+                *self.vault.lock().unwrap() = Some(v);
+                self.touch();
+                Ok(())
+            }
+            Err(_) => {
+                blob.attempts_left = blob.attempts_left.saturating_sub(1);
+                if blob.attempts_left == 0 {
+                    let _ = std::fs::remove_file(&path);
+                    Err("Code PIN incorrect. Trop d'essais : utilise ton mot de passe maître.".into())
+                } else {
+                    let _ = std::fs::write(&path, serde_json::to_string(&blob).map_err(|e| e.to_string())?);
+                    Err(format!("Code PIN incorrect ({} essai(s) restant(s))", blob.attempts_left))
+                }
+            }
+        }
+    }
+
+    /// Déverrouille avec la clé de données (empreinte, Windows Hello).
+    pub fn unlock_data_key(&self, key: &vault_core::crypto::Key) -> Result<(), String> {
+        let enc = self.read_file()?.ok_or("Aucun coffre")?;
+        let v = match enc.unlock_with_data_key(key) {
+            Ok(v) => v,
+            Err(_) => {
+                // Mot de passe changé depuis : la clé enregistrée n'est plus valable.
+                let _ = std::fs::remove_file(self.bio_path());
+                return Err("Le coffre a changé : déverrouille avec ton mot de passe puis réactive l'option".into());
+            }
+        };
+        *self.vault.lock().unwrap() = Some(v);
+        self.touch();
+        Ok(())
+    }
+
+    /// Verrouille si le délai d'inactivité est dépassé (utile quand la fenêtre,
+    /// qui fait d'habitude ce travail, n'est pas lancée).
+    pub fn lock_if_idle(&self) {
+        let idle = self.last_activity.lock().unwrap().elapsed().as_secs();
+        let mut g = self.vault.lock().unwrap();
+        let limit = g.as_ref().map(|v| v.data.settings.auto_lock_secs).unwrap_or(0);
+        if limit > 0 && idle >= limit as u64 {
+            *g = None;
+        }
     }
 }

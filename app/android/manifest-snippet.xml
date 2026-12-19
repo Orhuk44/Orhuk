@@ -1,0 +1,18 @@
+        <!-- Remplissage automatique dans les apps (ajouté par la CI, voir app/android) -->
+        <service
+            android:name=".CoffreAutofillService"
+            android:label="Coffre-fort"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/coffre_autofill_service" />
+        </service>
+        <activity
+            android:name=".AutofillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Material3.Dark.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />

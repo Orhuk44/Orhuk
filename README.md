@@ -17,7 +17,7 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 - **Partage sécurisé** d'une entrée : fichier HTML chiffré à ouvrir dans n'importe quel navigateur, avec une phrase secrète transmise à part.
 - Corbeille avec restauration, clés SSH, saisie automatique dans les applis Windows (**Ctrl+Alt+A**).
 - Verrouillage quand Windows se verrouille ou sort de veille ; icône dans la zone de notification ; lancement au démarrage (option) ; mode portable (`portable.txt` à côté de l'exe).
-- Android : captures d'écran bloquées dans l'app.
+- Android : captures d'écran bloquées dans l'app ; **remplissage automatique** dans les applications et les navigateurs (Paramètres › Remplissage automatique dans les apps), avec enregistrement des nouveaux identifiants.
 - **Import** : fichiers KeePass `.kdbx`, Chrome / Edge / Firefox, Bitwarden (CSV/JSON), KeePass / KeePassXC (CSV/XML), 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV générique. Export CSV et sauvegarde chiffrée.
 - **Sauvegardes automatiques** quotidiennes dans le dossier de ton choix, restauration depuis un fichier.
 - **Agent SSH** sous Windows : `ssh` et `git` utilisent les clés SSH du coffre.
@@ -88,6 +88,7 @@ cargo test -p vault-core      # tests du coeur
 cd app && npm install
 npx tauri dev                 # lancer l'app
 npx tauri build               # exécutable Windows
+npx tauri android init && bash android/install.sh  # une fois : projet Android + service de remplissage
 npx tauri android build --apk # Android
 ```
 

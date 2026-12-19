@@ -110,6 +110,8 @@ jobs:
       - name: Projet Android
         working-directory: app
         run: npx tauri android init --ci
+      - name: Remplissage automatique (service Android)
+        run: bash app/android/install.sh
       - name: Bloquer les captures d'écran (FLAG_SECURE)
         run: |
           F=$(find app/src-tauri/gen/android -name MainActivity.kt | head -1)

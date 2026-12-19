@@ -69,33 +69,7 @@ pub async fn create_vault(state: State<'_, AppState>, password: String) -> R<()>
 #[tauri::command]
 pub async fn unlock(state: State<'_, AppState>, password: String, totp_code: Option<String>) -> R<()> {
     let s = state.0.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        // Ralentit les tentatives répétées.
-        let fails = s.failed_unlocks.load(Ordering::SeqCst);
-        if fails >= 3 {
-            std::thread::sleep(std::time::Duration::from_secs((fails as u64 - 2).min(30)));
-        }
-        let enc = s.read_file()?.ok_or("Aucun coffre")?;
-        let res = enc.unlock(&password).and_then(|v| v.verify_totp(totp_code.as_deref()).map(|_| v));
-        match res {
-            Ok(mut v) => {
-                s.failed_unlocks.store(0, Ordering::SeqCst);
-                // Vide la corbeille des éléments de plus de 30 jours.
-                if v.data.purge_trash(30 * 24 * 3600 * 1000) > 0 {
-                    if let Ok(enc) = v.seal() {
-                        let _ = s.write_file(&enc);
-                    }
-                }
-                *s.vault.lock().unwrap() = Some(v);
-                s.touch();
-                Ok(())
-            }
-            Err(err) => {
-                s.failed_unlocks.fetch_add(1, Ordering::SeqCst);
-                Err(err.to_string())
-            }
-        }
-    })
+    tauri::async_runtime::spawn_blocking(move || s.unlock_password(&password, totp_code.as_deref()))
     .await
     .map_err(e)?
 }
@@ -836,32 +810,7 @@ pub fn pin_clear(state: State<AppState>) -> R<()> {
 #[tauri::command]
 pub async fn unlock_pin(state: State<'_, AppState>, pin: String) -> R<()> {
     let s = state.0.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let path = s.pin_path();
-        let raw = std::fs::read_to_string(&path).map_err(|_| "Code PIN non configuré".to_string())?;
-        let mut blob: vault_core::vault::PinBlob = serde_json::from_str(&raw).map_err(e)?;
-        match blob.open(&pin) {
-            Ok(key) => {
-                let enc = s.read_file()?.ok_or("Aucun coffre")?;
-                let v = enc.unlock_with_data_key(&key).map_err(e)?;
-                blob.attempts_left = 3;
-                let _ = std::fs::write(&path, serde_json::to_string(&blob).map_err(e)?);
-                *s.vault.lock().unwrap() = Some(v);
-                s.touch();
-                Ok(())
-            }
-            Err(_) => {
-                blob.attempts_left = blob.attempts_left.saturating_sub(1);
-                if blob.attempts_left == 0 {
-                    let _ = std::fs::remove_file(&path);
-                    Err("Code PIN incorrect. Trop d'essais : utilise ton mot de passe maître.".into())
-                } else {
-                    let _ = std::fs::write(&path, serde_json::to_string(&blob).map_err(e)?);
-                    Err(format!("Code PIN incorrect ({} essai(s) restant(s))", blob.attempts_left))
-                }
-            }
-        }
-    })
+    tauri::async_runtime::spawn_blocking(move || s.unlock_pin(&pin))
     .await
     .map_err(e)?
 }

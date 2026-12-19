@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Ajoute le service de saisie automatique au projet Android généré par
+# « tauri android init » (le dossier gen/ n'est pas versionné).
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+A="$HERE/../src-tauri/gen/android/app"
+J="$A/src/main/java/fr/orhuk/coffrefort"
+test -d "$J" || { echo "Projet Android introuvable : lancer d'abord tauri android init"; exit 1; }
+cp "$HERE"/java/*.kt "$J/"
+mkdir -p "$A/src/main/res/xml"
+cp "$HERE"/res/xml/*.xml "$A/src/main/res/xml/"
+cp "$HERE/proguard-coffre.pro" "$A/"
+G="$A/build.gradle.kts"
+grep -q 'androidx.biometric:biometric' "$G" || sed -i 's#^\(\s*\)implementation("androidx.appcompat:appcompat:[^"]*")#&\n\1implementation("androidx.biometric:biometric:1.1.0")#' "$G"
+grep -q 'androidx.biometric:biometric' "$G" || { echo "Dépendance biometric non ajoutée"; exit 1; }
+M="$A/src/main/AndroidManifest.xml"
+if ! grep -q CoffreAutofillService "$M"; then
+  python3 - "$M" "$HERE/manifest-snippet.xml" <<'PY'
+import sys
+m, snip = sys.argv[1], open(sys.argv[2]).read()
+s = open(m).read()
+i = s.rindex("</application>")
+open(m, "w").write(s[:i] + snip + "    " + s[i:])
+PY
+fi
+grep -q CoffreAutofillService "$M"
+echo "Service de saisie automatique ajouté."

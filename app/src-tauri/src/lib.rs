@@ -1,5 +1,6 @@
 //! Application Coffre-fort (Windows et Android).
 
+mod autofill;
 mod autotype;
 mod commands;
 mod winsys;
@@ -37,7 +38,7 @@ pub fn run() {
         .setup(|app| {
             let dir = data_dir(app)?;
             std::fs::create_dir_all(&dir)?;
-            let state = AppState::new(dir);
+            let state = AppState::shared(dir);
             app.manage(state.clone());
             start_auto_lock(app.handle().clone(), state.clone());
             #[cfg(desktop)]
@@ -79,6 +80,8 @@ pub fn run() {
             backup::backup_set,
             backup::backup_now,
             sync::restore_file,
+            autofill::autofill_status,
+            autofill::autofill_settings,
             biometric::bio_status,
             biometric::bio_enable,
             biometric::bio_disable,
