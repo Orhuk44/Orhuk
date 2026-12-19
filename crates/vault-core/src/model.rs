@@ -254,6 +254,19 @@ impl VaultData {
         Ok(())
     }
 
+    /// Correspondance stricte, pour le remplissage automatique : la page doit être
+    /// le domaine de l'entrée ou l'un de ses sous-domaines (jamais un parent).
+    pub fn for_domain_strict(&self, host: &str) -> Vec<&Entry> {
+        let host = host.trim_start_matches("www.").to_lowercase();
+        if host.is_empty() {
+            return Vec::new();
+        }
+        self.entries
+            .iter()
+            .filter(|e| e.domains().iter().any(|d| host == *d || host.ends_with(&format!(".{d}"))))
+            .collect()
+    }
+
     pub fn all_tags(&self) -> Vec<String> {
         clean_tags(self.entries.iter().flat_map(|e| e.tags.clone()).collect())
     }
@@ -299,6 +312,10 @@ mod tests {
         assert_eq!(v.for_domain("www.mail.example.com").len(), 1);
         assert_eq!(v.for_domain("example.com").len(), 1);
         assert_eq!(v.for_domain("autre.com").len(), 0);
+        assert_eq!(v.for_domain_strict("mail.example.com").len(), 1);
+        assert_eq!(v.for_domain_strict("login.mail.example.com").len(), 1);
+        assert_eq!(v.for_domain_strict("example.com").len(), 0);
+        assert_eq!(v.for_domain_strict("mail.example.com.evil.net").len(), 0);
         v.delete(id).unwrap();
         assert!(v.entries.is_empty());
         assert_eq!(v.tombstones.len(), 1);

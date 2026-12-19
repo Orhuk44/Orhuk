@@ -79,13 +79,14 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
     let Some(v) = g.as_ref() else {
         return (200, json!({"locked": true}));
     };
+    // `strict` : remplissage automatique, domaine exact ou sous-domaine uniquement.
+    let strict = body["strict"].as_bool().unwrap_or(false);
+    let matches = |host: &str| if strict { v.data.for_domain_strict(host) } else { v.data.for_domain(host) };
     match path.as_str() {
         "/status" => (200, json!({"locked": false})),
         "/logins" => {
             let host = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
-            let list: Vec<Value> = v
-                .data
-                .for_domain(&host)
+            let list: Vec<Value> = matches(&host)
                 .into_iter()
                 .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "has_totp": e.totp.is_some()}))
                 .collect();
@@ -95,7 +96,7 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
             let id = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
             // N'envoie les identifiants que si l'URL de la page correspond à l'entrée.
             let host = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
-            match id.and_then(|id| v.data.for_domain(&host).into_iter().find(|e| e.id == id)) {
+            match id.and_then(|id| matches(&host).into_iter().find(|e| e.id == id)) {
                 Some(e) => {
                     drop_touch(s);
                     let code = e.totp.as_deref().and_then(|t| totp::code_at(t, now_ms() / 1000).ok()).map(|c| c.code);

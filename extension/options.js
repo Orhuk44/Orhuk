@@ -14,3 +14,7 @@ document.getElementById("save").addEventListener("click", async () => {
     state.textContent = e.message;
   }
 });
+
+const auto = document.getElementById("autofill");
+chrome.storage.local.get("autofill").then(({ autofill = true }) => (auto.checked = autofill));
+auto.addEventListener("change", () => chrome.storage.local.set({ autofill: auto.checked }));

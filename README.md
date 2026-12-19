@@ -32,6 +32,11 @@ Les builds sont produits par GitHub Actions (onglet **Actions** ou **Releases**)
 2. Chrome/Edge : `chrome://extensions` → mode développeur → « Charger l'extension non empaquetée ». Firefox : `about:debugging` → « Charger un module temporaire ».
 3. Dans l'app : Réglages → Extension navigateur → créer un jeton, puis colle-le dans les options de l'extension.
 
+Remplissage automatique : quand un seul compte correspond au site (domaine exact ou sous-domaine, en HTTPS),
+l'identifiant et le mot de passe sont remplis dès l'ouverture de la page. S'il y en a plusieurs, une icône 🛡
+apparaît dans le champ et un menu propose les comptes. Rien n'est jamais écrasé si tu as déjà tapé quelque chose.
+L'option se désactive dans les options de l'extension.
+
 ## Développement
 ```
 cargo test -p vault-core      # tests du coeur
