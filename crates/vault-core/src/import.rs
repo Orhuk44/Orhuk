@@ -1,0 +1,426 @@
+//! Import depuis Chrome/Edge/Firefox (CSV), Bitwarden (CSV/JSON non chiffré),
+//! KeePass / KeePassXC (CSV ou XML) et CSV générique ; export CSV.
+
+use crate::error::{Error, Result};
+use crate::model::{CustomField, EntryInput, EntryKind, VaultData};
+use quick_xml::events::Event;
+use quick_xml::Reader;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Csv,
+    BitwardenJson,
+    KeepassXml,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ImportResult {
+    pub imported: usize,
+    pub skipped: usize,
+    pub format: String,
+}
+
+/// Devine le format d'après le contenu.
+pub fn detect(content: &str) -> Source {
+    let t = content.trim_start_matches('\u{feff}').trim_start();
+    if t.starts_with('{') {
+        Source::BitwardenJson
+    } else if t.starts_with('<') {
+        Source::KeepassXml
+    } else {
+        Source::Csv
+    }
+}
+
+pub fn parse(content: &str) -> Result<(Vec<EntryInput>, String)> {
+    let content = content.trim_start_matches('\u{feff}');
+    match detect(content) {
+        Source::BitwardenJson => Ok((parse_bitwarden_json(content)?, "Bitwarden (JSON)".into())),
+        Source::KeepassXml => Ok((parse_keepass_xml(content)?, "KeePass (XML)".into())),
+        Source::Csv => parse_csv(content),
+    }
+}
+
+/// Importe dans le coffre en ignorant les doublons exacts.
+pub fn import_into(v: &mut VaultData, content: &str) -> Result<ImportResult> {
+    let (items, format) = parse(content)?;
+    let mut res = ImportResult { format, ..Default::default() };
+    for it in items {
+        let dup = v.entries.iter().any(|e| {
+            e.title == it.title && e.username == it.username && e.password == it.password && e.urls.first() == it.urls.first()
+        });
+        if dup || (it.title.is_empty() && it.username.is_empty() && it.password.is_empty() && it.notes.is_empty()) {
+            res.skipped += 1;
+        } else {
+            v.add(it);
+            res.imported += 1;
+        }
+    }
+    Ok(res)
+}
+
+#[derive(Default)]
+struct Cols {
+    title: Option<usize>,
+    username: Option<usize>,
+    password: Option<usize>,
+    url: Option<usize>,
+    notes: Option<usize>,
+    totp: Option<usize>,
+    tags: Option<usize>,
+    favorite: Option<usize>,
+    kind: Option<usize>,
+    fields: Option<usize>,
+}
+
+fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
+    let delim = sniff_delimiter(content);
+    let mut rdr = csv::ReaderBuilder::new().delimiter(delim).flexible(true).from_reader(content.as_bytes());
+    let headers: Vec<String> = rdr
+        .headers()
+        .map_err(|e| Error::Import(e.to_string()))?
+        .iter()
+        .map(|h| h.trim().to_lowercase())
+        .collect();
+    let find = |names: &[&str]| headers.iter().position(|h| names.contains(&h.as_str()));
+    let c = Cols {
+        title: find(&["name", "title", "account", "titre", "nom"]),
+        username: find(&["username", "login_username", "login name", "user", "user name", "email", "identifiant", "login"]),
+        password: find(&["password", "login_password", "mot de passe", "pass"]),
+        url: find(&["url", "login_uri", "web site", "website", "uri", "site"]),
+        notes: find(&["note", "notes", "comments", "comment", "extra"]),
+        totp: find(&["totp", "login_totp", "otpauth", "otp"]),
+        tags: find(&["folder", "group", "grouping", "tags", "dossier", "groupe"]),
+        favorite: find(&["favorite", "fav"]),
+        kind: find(&["type"]),
+        fields: find(&["fields"]),
+    };
+    if c.password.is_none() && c.notes.is_none() {
+        return Err(Error::Import("colonnes non reconnues (il faut au moins « password » ou « notes »)".into()));
+    }
+    let format = if headers.iter().any(|h| h == "login_uri") {
+        "Bitwarden (CSV)"
+    } else if headers.iter().any(|h| h == "login name") || (headers.iter().any(|h| h == "group") && headers.iter().any(|h| h == "title")) {
+        "KeePass (CSV)"
+    } else if headers.iter().any(|h| h == "httprealm") {
+        "Firefox (CSV)"
+    } else if headers == ["name", "url", "username", "password"] || headers == ["name", "url", "username", "password", "note"] {
+        "Chrome / Edge (CSV)"
+    } else {
+        "CSV"
+    };
+    let mut out = Vec::new();
+    for rec in rdr.records() {
+        let rec = rec.map_err(|e| Error::Import(e.to_string()))?;
+        let get = |i: Option<usize>| i.and_then(|i| rec.get(i)).map(|s| s.trim().to_string()).unwrap_or_default();
+        let url = get(c.url);
+        let mut title = get(c.title);
+        if title.is_empty() {
+            title = crate::model::host_of(&url).unwrap_or_else(|| get(c.username));
+        }
+        let kind = match get(c.kind).to_lowercase().as_str() {
+            "note" | "securenote" => EntryKind::Note,
+            "card" => EntryKind::Card,
+            _ => EntryKind::Login,
+        };
+        let tags = get(c.tags)
+            .split(['/', '\\', ','])
+            .map(str::trim)
+            .filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("root") && !t.eq_ignore_ascii_case("racine"))
+            .map(String::from)
+            .collect();
+        let fields = get(c.fields)
+            .lines()
+            .filter_map(|l| l.split_once(": "))
+            .map(|(n, v)| CustomField { name: n.into(), value: v.into(), hidden: false })
+            .collect();
+        let totp = Some(get(c.totp)).filter(|t| !t.is_empty());
+        out.push(EntryInput {
+            kind,
+            title,
+            username: get(c.username),
+            password: get(c.password),
+            urls: if url.is_empty() { vec![] } else { vec![url] },
+            notes: get(c.notes),
+            tags,
+            totp,
+            favorite: matches!(get(c.favorite).as_str(), "1" | "true" | "True"),
+            fields,
+        });
+    }
+    Ok((out, format.into()))
+}
+
+fn sniff_delimiter(content: &str) -> u8 {
+    let first = content.lines().next().unwrap_or("");
+    [b',', b';', b'\t']
+        .into_iter()
+        .max_by_key(|d| first.bytes().filter(|b| b == d).count())
+        .unwrap_or(b',')
+}
+
+fn parse_bitwarden_json(content: &str) -> Result<Vec<EntryInput>> {
+    let v: serde_json::Value = serde_json::from_str(content)?;
+    if v.get("encrypted").and_then(|e| e.as_bool()) == Some(true) {
+        return Err(Error::Import("export Bitwarden chiffré : exporte en JSON non chiffré".into()));
+    }
+    let folders: std::collections::HashMap<String, String> = v
+        .get("folders")
+        .and_then(|f| f.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|f| Some((f.get("id")?.as_str()?.to_string(), f.get("name")?.as_str()?.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let items = v.get("items").and_then(|i| i.as_array()).ok_or_else(|| Error::Import("pas de champ « items »".into()))?;
+    let s = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let mut out = Vec::new();
+    for it in items {
+        let typ = it.get("type").and_then(|t| t.as_i64()).unwrap_or(1);
+        let login = it.get("login").cloned().unwrap_or(serde_json::Value::Null);
+        let urls = login
+            .get("uris")
+            .and_then(|u| u.as_array())
+            .map(|a| a.iter().map(|u| s(u, "uri")).filter(|u| !u.is_empty()).collect())
+            .unwrap_or_default();
+        let mut fields: Vec<CustomField> = it
+            .get("fields")
+            .and_then(|f| f.as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|f| CustomField {
+                        name: s(f, "name"),
+                        value: s(f, "value"),
+                        hidden: f.get("type").and_then(|t| t.as_i64()) == Some(1),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut username = s(&login, "username");
+        let mut password = s(&login, "password");
+        if typ == 3 {
+            if let Some(card) = it.get("card") {
+                username = s(card, "cardholderName");
+                password = s(card, "number");
+                for (k, label) in [("expMonth", "Mois d'expiration"), ("expYear", "Année d'expiration"), ("code", "Code de sécurité"), ("brand", "Marque")] {
+                    let val = s(card, k);
+                    if !val.is_empty() {
+                        fields.push(CustomField { name: label.into(), value: val, hidden: k == "code" });
+                    }
+                }
+            }
+        }
+        let tags = it
+            .get("folderId")
+            .and_then(|f| f.as_str())
+            .and_then(|f| folders.get(f))
+            .map(|n| vec![n.clone()])
+            .unwrap_or_default();
+        out.push(EntryInput {
+            kind: match typ {
+                2 => EntryKind::Note,
+                3 => EntryKind::Card,
+                _ => EntryKind::Login,
+            },
+            title: s(it, "name"),
+            username,
+            password,
+            urls,
+            notes: s(it, "notes"),
+            tags,
+            totp: Some(s(&login, "totp")).filter(|t| !t.is_empty()),
+            favorite: it.get("favorite").and_then(|f| f.as_bool()).unwrap_or(false),
+            fields,
+        });
+    }
+    Ok(out)
+}
+
+fn parse_keepass_xml(content: &str) -> Result<Vec<EntryInput>> {
+    let mut r = Reader::from_str(content);
+    r.config_mut().trim_text(true);
+    let mut out = Vec::new();
+    let mut path: Vec<String> = Vec::new(); // pile des éléments
+    let mut groups: Vec<String> = Vec::new(); // pile des noms de groupes
+    let mut in_history = 0usize;
+    let mut cur: Option<EntryInput> = None;
+    let (mut key, mut val) = (String::new(), String::new());
+    loop {
+        match r.read_event().map_err(|e| Error::Import(format!("XML : {e}")))? {
+            Event::Start(e) => {
+                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                match name.as_str() {
+                    "Group" => groups.push(String::new()),
+                    "History" => in_history += 1,
+                    "Entry" if in_history == 0 => cur = Some(EntryInput::default()),
+                    "String" => {
+                        key.clear();
+                        val.clear();
+                    }
+                    _ => {}
+                }
+                path.push(name);
+            }
+            Event::Text(t) => {
+                let text = t.unescape().map_err(|e| Error::Import(e.to_string()))?.to_string();
+                let parent = path.get(path.len().wrapping_sub(2)).map(String::as_str);
+                match (path.last().map(String::as_str), parent) {
+                    (Some("Name"), Some("Group")) => {
+                        if let Some(g) = groups.last_mut() {
+                            *g = text;
+                        }
+                    }
+                    (Some("Key"), Some("String")) => key = text,
+                    (Some("Value"), Some("String")) => val = text,
+                    _ => {}
+                }
+            }
+            Event::End(e) => {
+                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
+                path.pop();
+                match name.as_str() {
+                    "Group" => {
+                        groups.pop();
+                    }
+                    "History" => in_history -= 1,
+                    "String" if in_history == 0 => {
+                        if let Some(c) = cur.as_mut() {
+                            match key.as_str() {
+                                "Title" => c.title = val.clone(),
+                                "UserName" => c.username = val.clone(),
+                                "Password" => c.password = val.clone(),
+                                "URL" => {
+                                    if !val.is_empty() {
+                                        c.urls.push(val.clone())
+                                    }
+                                }
+                                "Notes" => c.notes = val.clone(),
+                                "otp" | "TOTP Seed" => c.totp = Some(val.clone()).filter(|v| !v.is_empty()),
+                                _ if !val.is_empty() => c.fields.push(CustomField { name: key.clone(), value: val.clone(), hidden: false }),
+                                _ => {}
+                            }
+                        }
+                    }
+                    "Entry" if in_history == 0 => {
+                        if let Some(mut c) = cur.take() {
+                            let trash = groups.iter().any(|g| g == "Recycle Bin" || g == "Corbeille");
+                            if !trash {
+                                // Le premier groupe est la racine du fichier : on l'ignore.
+                                c.tags = groups.iter().skip(1).filter(|g| !g.is_empty()).cloned().collect();
+                                out.push(c);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// Export CSV en clair (attention : à supprimer après usage).
+pub fn export_csv(v: &VaultData) -> Result<String> {
+    let mut w = csv::Writer::from_writer(Vec::new());
+    w.write_record(["type", "name", "username", "password", "url", "notes", "totp", "tags", "favorite"])
+        .map_err(|e| Error::Import(e.to_string()))?;
+    for e in &v.entries {
+        let kind = match e.kind {
+            EntryKind::Login => "login",
+            EntryKind::Note => "note",
+            EntryKind::Card => "card",
+        };
+        w.write_record([
+            kind,
+            &e.title,
+            &e.username,
+            &e.password,
+            &e.urls.join(" "),
+            &e.notes,
+            e.totp.as_deref().unwrap_or(""),
+            &e.tags.join(","),
+            if e.favorite { "1" } else { "0" },
+        ])
+        .map_err(|e| Error::Import(e.to_string()))?;
+    }
+    String::from_utf8(w.into_inner().map_err(|e| Error::Import(e.to_string()))?).map_err(|e| Error::Import(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chrome_csv() {
+        let csv = "name,url,username,password,note\nGitHub,https://github.com/login,moi,s3cret,\n,https://www.free.fr,a,b,n\n";
+        let (items, f) = parse(csv).unwrap();
+        assert_eq!(f, "Chrome / Edge (CSV)");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].title, "free.fr");
+    }
+
+    #[test]
+    fn bitwarden_csv() {
+        let csv = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
+                   Perso,1,login,Mail,,\"PIN: 1234\",0,https://mail.com,me,pw,JBSWY3DPEHPK3PXP\n,,note,Note,texte,,0,,,,\n";
+        let (items, f) = parse(csv).unwrap();
+        assert_eq!(f, "Bitwarden (CSV)");
+        assert!(items[0].favorite);
+        assert_eq!(items[0].tags, vec!["Perso"]);
+        assert_eq!(items[0].fields[0].value, "1234");
+        assert_eq!(items[0].totp.as_deref(), Some("JBSWY3DPEHPK3PXP"));
+        assert_eq!(items[1].kind, EntryKind::Note);
+    }
+
+    #[test]
+    fn keepass_csv_semicolon() {
+        let csv = "\"Group\";\"Title\";\"Username\";\"Password\";\"URL\";\"Notes\"\n\"Root/Banque\";\"BNP\";\"u\";\"p\";\"bnp.fr\";\"\"\n";
+        let (items, f) = parse(csv).unwrap();
+        assert_eq!(f, "KeePass (CSV)");
+        assert_eq!(items[0].tags, vec!["Banque"]);
+    }
+
+    #[test]
+    fn bitwarden_json() {
+        let j = r#"{"encrypted":false,"folders":[{"id":"f1","name":"Jeux"}],"items":[
+          {"type":1,"name":"Steam","folderId":"f1","favorite":false,"notes":null,
+           "login":{"username":"gamer","password":"pw","totp":null,"uris":[{"uri":"https://store.steampowered.com"}]}},
+          {"type":3,"name":"Visa","card":{"cardholderName":"MOI","number":"4111","code":"123"}}]}"#;
+        let (items, _) = parse(j).unwrap();
+        assert_eq!(items[0].tags, vec!["Jeux"]);
+        assert_eq!(items[0].urls.len(), 1);
+        assert_eq!(items[1].kind, EntryKind::Card);
+        assert!(items[1].fields.iter().any(|f| f.hidden));
+    }
+
+    #[test]
+    fn keepass_xml() {
+        let x = r#"<?xml version="1.0"?><KeePassFile><Root><Group><Name>Base</Name>
+          <Group><Name>Web</Name><Entry><String><Key>Title</Key><Value>Forum</Value></String>
+          <String><Key>Password</Key><Value>a&amp;b</Value></String><String><Key>URL</Key><Value>forum.fr</Value></String>
+          <History><Entry><String><Key>Title</Key><Value>Vieux</Value></String></Entry></History></Entry></Group>
+          <Group><Name>Recycle Bin</Name><Entry><String><Key>Title</Key><Value>Supprimé</Value></String></Entry></Group>
+          </Group></Root></KeePassFile>"#;
+        let (items, _) = parse(x).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Forum");
+        assert_eq!(items[0].password, "a&b");
+        assert_eq!(items[0].tags, vec!["Web"]);
+    }
+
+    #[test]
+    fn import_dedup_and_export() {
+        let mut v = VaultData::default();
+        let csv = "name,url,username,password\nA,a.com,u,p\n";
+        assert_eq!(import_into(&mut v, csv).unwrap().imported, 1);
+        assert_eq!(import_into(&mut v, csv).unwrap().skipped, 1);
+        let out = export_csv(&v).unwrap();
+        let (back, _) = parse(&out).unwrap();
+        assert_eq!(back[0].title, "A");
+    }
+}

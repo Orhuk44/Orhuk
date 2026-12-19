@@ -1,0 +1,370 @@
+//! Commandes appelées par l'interface.
+
+use crate::state::AppState;
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use uuid::Uuid;
+use vault_core::audit::{self, AuditReport, StrengthReport};
+use vault_core::generator::{self, GeneratorOptions, PassphraseOptions};
+use vault_core::import::{self, ImportResult};
+use vault_core::model::{EntryKind, Settings};
+use vault_core::{now_ms, totp, Entry, EntryInput, UnlockedVault};
+
+type R<T> = Result<T, String>;
+
+fn e<E: std::fmt::Display>(err: E) -> String {
+    err.to_string()
+}
+
+#[derive(Serialize)]
+pub struct Status {
+    pub exists: bool,
+    pub unlocked: bool,
+    pub totp_required: bool,
+    pub path: String,
+}
+
+#[tauri::command]
+pub fn status(state: State<AppState>) -> R<Status> {
+    let s = &state.0;
+    let file = s.read_file()?;
+    Ok(Status {
+        exists: file.is_some(),
+        unlocked: s.vault.lock().unwrap().is_some(),
+        totp_required: file.map(|f| f.header.totp).unwrap_or(false),
+        path: s.vault_path().display().to_string(),
+    })
+}
+
+#[tauri::command]
+pub async fn create_vault(state: State<'_, AppState>, password: String) -> R<()> {
+    let s = state.0.clone();
+    if s.read_file()?.is_some() {
+        return Err("Un coffre existe déjà".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut v = UnlockedVault::create(&password).map_err(e)?;
+        let enc = v.seal().map_err(e)?;
+        s.write_file(&enc)?;
+        *s.vault.lock().unwrap() = Some(v);
+        s.touch();
+        Ok(())
+    })
+    .await
+    .map_err(e)?
+}
+
+#[tauri::command]
+pub async fn unlock(state: State<'_, AppState>, password: String, totp_code: Option<String>) -> R<()> {
+    let s = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // Ralentit les tentatives répétées.
+        let fails = s.failed_unlocks.load(Ordering::SeqCst);
+        if fails >= 3 {
+            std::thread::sleep(std::time::Duration::from_secs((fails as u64 - 2).min(30)));
+        }
+        let enc = s.read_file()?.ok_or("Aucun coffre")?;
+        let res = enc.unlock(&password).and_then(|v| v.verify_totp(totp_code.as_deref()).map(|_| v));
+        match res {
+            Ok(v) => {
+                s.failed_unlocks.store(0, Ordering::SeqCst);
+                *s.vault.lock().unwrap() = Some(v);
+                s.touch();
+                Ok(())
+            }
+            Err(err) => {
+                s.failed_unlocks.fetch_add(1, Ordering::SeqCst);
+                Err(err.to_string())
+            }
+        }
+    })
+    .await
+    .map_err(e)?
+}
+
+#[tauri::command]
+pub fn lock(state: State<AppState>) -> R<()> {
+    *state.0.vault.lock().unwrap() = None;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn touch(state: State<AppState>) {
+    state.0.touch();
+}
+
+#[derive(Serialize)]
+pub struct EntrySummary {
+    pub id: Uuid,
+    pub kind: EntryKind,
+    pub title: String,
+    pub username: String,
+    pub url: Option<String>,
+    pub tags: Vec<String>,
+    pub favorite: bool,
+    pub has_totp: bool,
+    pub modified: i64,
+}
+
+fn summary(x: &Entry) -> EntrySummary {
+    EntrySummary {
+        id: x.id,
+        kind: x.kind.clone(),
+        title: x.title.clone(),
+        username: x.username.clone(),
+        url: x.urls.first().cloned(),
+        tags: x.tags.clone(),
+        favorite: x.favorite,
+        has_totp: x.totp.is_some(),
+        modified: x.modified,
+    }
+}
+
+#[derive(Serialize)]
+pub struct ListResult {
+    pub entries: Vec<EntrySummary>,
+    pub tags: Vec<String>,
+    pub total: usize,
+}
+
+#[tauri::command]
+pub fn list_entries(state: State<AppState>, query: Option<String>, tag: Option<String>, favorites: Option<bool>) -> R<ListResult> {
+    state.0.with_vault(|v| {
+        let q = query.unwrap_or_default();
+        let mut entries: Vec<EntrySummary> = v
+            .data
+            .entries
+            .iter()
+            .filter(|x| x.matches(&q))
+            .filter(|x| tag.as_ref().is_none_or(|t| x.tags.iter().any(|y| y == t)))
+            .filter(|x| !favorites.unwrap_or(false) || x.favorite)
+            .map(summary)
+            .collect();
+        entries.sort_by(|a, b| b.favorite.cmp(&a.favorite).then(a.title.to_lowercase().cmp(&b.title.to_lowercase())));
+        Ok(ListResult { entries, tags: v.data.all_tags(), total: v.data.entries.len() })
+    })
+}
+
+#[tauri::command]
+pub fn get_entry(state: State<AppState>, id: Uuid) -> R<Entry> {
+    state.0.with_vault(|v| v.data.get(id).cloned().ok_or_else(|| "Entrée introuvable".into()))
+}
+
+#[tauri::command]
+pub fn save_entry(state: State<AppState>, id: Option<Uuid>, input: EntryInput) -> R<Uuid> {
+    if input.title.trim().is_empty() {
+        return Err("Le titre est obligatoire".into());
+    }
+    if let Some(t) = &input.totp {
+        if !t.trim().is_empty() {
+            totp::parse(t).map_err(e)?;
+        }
+    }
+    state.0.mutate(|v| match id {
+        Some(id) => v.data.update(id, input).map(|x| x.id).map_err(e),
+        None => Ok(v.data.add(input).id),
+    })
+}
+
+#[tauri::command]
+pub fn delete_entry(state: State<AppState>, id: Uuid) -> R<()> {
+    state.0.mutate(|v| v.data.delete(id).map_err(e))
+}
+
+#[tauri::command]
+pub fn totp_code(state: State<AppState>, id: Uuid) -> R<totp::TotpCode> {
+    state.0.with_vault(|v| {
+        let x = v.data.get(id).ok_or("Entrée introuvable")?;
+        let secret = x.totp.as_ref().ok_or("Pas de 2FA sur cette entrée")?;
+        totp::code_at(secret, now_ms() / 1000).map_err(e)
+    })
+}
+
+/// Copie dans le presse-papier puis l'efface après le délai réglé,
+/// seulement si son contenu n'a pas changé entre-temps.
+pub fn copy_and_clear(app: &AppHandle, state: &AppState, text: String) -> R<u32> {
+    let secs = state
+        .0
+        .vault
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|v| v.data.settings.clipboard_clear_secs)
+        .unwrap_or(20);
+    app.clipboard().write_text(text.clone()).map_err(e)?;
+    let gen = state.0.clipboard_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    if secs > 0 {
+        let app = app.clone();
+        let st = state.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(secs as u64));
+            if st.0.clipboard_gen.load(Ordering::SeqCst) == gen {
+                if app.clipboard().read_text().map(|c| c == text).unwrap_or(false) {
+                    let _ = app.clipboard().write_text(String::new());
+                }
+            }
+        });
+    }
+    Ok(secs)
+}
+
+#[tauri::command]
+pub fn copy_field(app: AppHandle, state: State<AppState>, id: Uuid, field: String) -> R<u32> {
+    let text = state.0.with_vault(|v| {
+        let x = v.data.get(id).ok_or("Entrée introuvable")?;
+        Ok(match field.as_str() {
+            "username" => x.username.clone(),
+            "password" => x.password.clone(),
+            "url" => x.urls.first().cloned().unwrap_or_default(),
+            "notes" => x.notes.clone(),
+            "totp" => totp::code_at(x.totp.as_deref().ok_or("Pas de 2FA")?, now_ms() / 1000).map_err(e)?.code,
+            f if f.starts_with("field:") => {
+                let i: usize = f[6..].parse().map_err(e)?;
+                x.fields.get(i).map(|c| c.value.clone()).ok_or("Champ introuvable")?
+            }
+            _ => return Err("Champ inconnu".into()),
+        })
+    })?;
+    copy_and_clear(&app, &state, text)
+}
+
+#[tauri::command]
+pub fn copy_text(app: AppHandle, state: State<AppState>, text: String) -> R<u32> {
+    copy_and_clear(&app, &state, text)
+}
+
+#[tauri::command]
+pub fn generate_password(options: GeneratorOptions) -> R<String> {
+    generator::generate(&options).map_err(e)
+}
+
+#[tauri::command]
+pub fn generate_passphrase(options: PassphraseOptions) -> R<String> {
+    generator::passphrase(&options).map_err(e)
+}
+
+#[tauri::command]
+pub fn password_strength(password: String) -> StrengthReport {
+    audit::strength(&password)
+}
+
+#[tauri::command]
+pub fn run_audit(state: State<AppState>) -> R<AuditReport> {
+    state.0.with_vault(|v| Ok(audit::audit(&v.data, now_ms())))
+}
+
+#[tauri::command]
+pub fn import_file(state: State<AppState>, path: String) -> R<ImportResult> {
+    let content = std::fs::read_to_string(&path).map_err(|err| format!("Lecture impossible : {err}"))?;
+    state.0.mutate(|v| import::import_into(&mut v.data, &content).map_err(e))
+}
+
+#[tauri::command]
+pub fn export_csv(state: State<AppState>, path: String) -> R<()> {
+    let csv = state.0.with_vault(|v| import::export_csv(&v.data).map_err(e))?;
+    std::fs::write(path, csv).map_err(e)
+}
+
+#[tauri::command]
+pub fn export_backup(state: State<AppState>, path: String) -> R<()> {
+    let enc = state.0.with_vault(|v| v.seal().map_err(e))?;
+    std::fs::write(path, enc.to_json().map_err(e)?).map_err(e)
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct PublicSettings {
+    pub auto_lock_secs: u32,
+    pub clipboard_clear_secs: u32,
+    pub totp_enabled: bool,
+    pub sync_repo: Option<String>,
+    pub sync_path: Option<String>,
+    pub last_sync: i64,
+}
+
+fn public(s: &Settings) -> PublicSettings {
+    PublicSettings {
+        auto_lock_secs: s.auto_lock_secs,
+        clipboard_clear_secs: s.clipboard_clear_secs,
+        totp_enabled: s.unlock_totp_secret.is_some(),
+        sync_repo: s.sync.as_ref().map(|x| x.repo.clone()),
+        sync_path: s.sync.as_ref().map(|x| x.path.clone()),
+        last_sync: s.sync.as_ref().map(|x| x.last_sync).unwrap_or(0),
+    }
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<AppState>) -> R<PublicSettings> {
+    state.0.with_vault(|v| Ok(public(&v.data.settings)))
+}
+
+#[tauri::command]
+pub fn set_timers(state: State<AppState>, auto_lock_secs: u32, clipboard_clear_secs: u32) -> R<PublicSettings> {
+    state.0.mutate(|v| {
+        v.data.settings.auto_lock_secs = auto_lock_secs.min(24 * 3600);
+        v.data.settings.clipboard_clear_secs = clipboard_clear_secs.min(600);
+        v.data.settings_modified = now_ms();
+        Ok(public(&v.data.settings))
+    })
+}
+
+#[tauri::command]
+pub async fn change_master_password(state: State<'_, AppState>, current: String, new_password: String) -> R<()> {
+    let s = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let enc = s.read_file()?.ok_or("Aucun coffre")?;
+        enc.unlock(&current).map_err(|_| "Mot de passe actuel incorrect".to_string())?;
+        s.mutate(|v| v.change_password(&new_password).map_err(e))
+    })
+    .await
+    .map_err(e)?
+}
+
+#[derive(Serialize)]
+pub struct TotpSetup {
+    pub secret: String,
+    pub uri: String,
+    pub qr_svg: String,
+}
+
+#[tauri::command]
+pub fn totp_setup_begin() -> R<TotpSetup> {
+    let secret = totp::new_secret();
+    let uri = totp::provisioning_uri(&secret, "coffre");
+    let qr = qrcode::QrCode::new(uri.as_bytes()).map_err(e)?;
+    let qr_svg = qr
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(220, 220)
+        .dark_color(qrcode::render::svg::Color("#000000"))
+        .light_color(qrcode::render::svg::Color("#ffffff"))
+        .build();
+    Ok(TotpSetup { secret, uri, qr_svg })
+}
+
+#[tauri::command]
+pub fn totp_setup_confirm(state: State<AppState>, secret: String, code: String) -> R<()> {
+    if !totp::verify(&secret, &code, now_ms() / 1000).map_err(e)? {
+        return Err("Code incorrect : vérifie l'heure du téléphone et réessaie".into());
+    }
+    state.0.mutate(|v| {
+        v.data.settings.unlock_totp_secret = Some(secret);
+        v.data.settings_modified = now_ms();
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn totp_disable(state: State<AppState>, code: String) -> R<()> {
+    state.0.mutate(|v| {
+        v.verify_totp(Some(&code)).map_err(e)?;
+        v.data.settings.unlock_totp_secret = None;
+        v.data.settings_modified = now_ms();
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn is_desktop() -> bool {
+    cfg!(desktop)
+}
