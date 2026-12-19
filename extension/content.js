@@ -57,46 +57,177 @@
     return true;
   }
 
-  // Petit menu sous le champ quand plusieurs comptes correspondent.
+  // --- Menu de suggestions sous le champ (comme Google) -------------------
+  // Au clic dans un champ, propose ce que Coffre-fort peut y mettre : compte
+  // du site (identifiant + mot de passe), code 2FA, mot de passe généré,
+  // identité ou carte bancaire.
+  const filled = new WeakSet();
+  const decorated = new WeakSet();
+  const dismissed = new WeakSet();
+  let cache = null;
+  let busy = false;
   let menu = null;
+  let menuFor = null;
+  let active = -1;
+
   function closeMenu() {
     menu?.remove();
     menu = null;
+    menuFor = null;
+    active = -1;
   }
-  function openMenu(anchor, logins, fields) {
+
+  const hintOf = (el) =>
+    `${el.name} ${el.id} ${el.placeholder || ""} ${el.labels?.[0]?.textContent || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
+
+  function kindOf(el) {
+    if (!(el instanceof HTMLInputElement) || !visible(el)) return null;
+    if (["hidden", "checkbox", "radio", "submit", "button", "file", "range", "color", "image", "reset", "search"].includes(el.type)) return null;
+    const ac = (el.autocomplete || "").toLowerCase();
+    const hint = hintOf(el);
+    if (el.type === "password") return ac === "new-password" || /new|nouveau|confirm|repeat|r[ée]p[ée]t/.test(hint) ? "newpw" : "pw";
+    if (ac === "one-time-code" || /\botp\b|totp|2fa|mfa|one.?time|code.?(de.?)?(v[ée]rification|s[ée]curit[ée]|connexion)|verification.?code/.test(hint)) return "otp";
+    if (ac.startsWith("cc-") || /card.?num|num[ée]ro.*carte|cardnumber|ccnum|card.?holder|titulaire|name.?on.?card|cvc|cvv|csc|cryptogramme|exp.?date|expir/.test(hint)) return "card";
+    const f = findFields();
+    if (f.user === el) return "user";
+    const inLogin = el.form && el.form.querySelector('input[type="password"]');
+    if (textLike(el) && inLogin && (el.type === "email" || ac === "username" || ac === "email" || /user|login|mail|ident|pseudo|compte|account/.test(hint))) return "user";
+    if (/given|family|first.?name|last.?name|pr[ée]nom|\bnom\b|full.?name|address|adresse|street|rue|zip|postal|city|ville|country|pays|phone|t[ée]l[ée]phone|mobile|company|soci[ée]t[ée]|birth|naissance/.test(hint) ||
+        ["name", "given-name", "family-name", "tel", "street-address", "address-line1", "address-line2", "postal-code", "address-level1", "address-level2", "country", "country-name", "organization", "bday"].includes(ac) || el.type === "tel") return "identity";
+    if (el.type === "email" || ac === "email" || ac === "username" || /user|login|mail|ident|pseudo/.test(hint)) return "user";
+    return null;
+  }
+
+  function item(title, sub, onPick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    const t = document.createElement("b");
+    t.textContent = title;
+    b.append(t);
+    if (sub) {
+      const u = document.createElement("span");
+      u.textContent = sub;
+      b.append(u);
+    }
+    b.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = menuFor;
+      closeMenu();
+      onPick(target);
+    });
+    return b;
+  }
+
+  async function itemsFor(el, kind) {
+    const out = [];
+    if (kind === "user" || kind === "pw" || kind === "newpw" || kind === "otp") {
+      if (!cache || cache.locked || cache.error) cache = await send({ type: "logins" });
+      if (cache.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => { cache = null; })];
+      if (cache.error) return [];
+      const logins = cache.logins || [];
+      if (kind === "otp") {
+        for (const l of logins.filter((l) => l.has_totp))
+          out.push(item(`🔢 Code 2FA · ${l.title}`, l.username, async (t) => {
+            const c = await send({ type: "fill", id: l.id });
+            if (c.totp) setValue(t, c.totp);
+          }));
+        return out;
+      }
+      for (const l of logins)
+        out.push(item(l.title, l.username || "(sans identifiant)", async (t) => {
+          const f = findFields();
+          if (kind === "user" && f.user !== t) f.user = t;
+          await fill(l.id, f);
+        }));
+      if (kind === "newpw" || (kind === "pw" && !logins.length))
+        out.push(item("🎲 Générer un mot de passe fort", "Rempli ici et dans le champ de confirmation", async (t) => {
+          const r = await send({ type: "generate" });
+          if (!r.password) return;
+          const all = [...document.querySelectorAll('input[type="password"]')].filter(visible);
+          const targets = kind === "newpw" ? all.filter((i) => kindOf(i) === "newpw" || i === t) : [t];
+          for (const i of targets.length ? targets : [t]) setValue(i, r.password);
+        }));
+      return out;
+    }
+    if (kind === "identity" || (kind === "user" && !el.form?.querySelector('input[type="password"]'))) {
+      const r = await send({ type: "identities" });
+      if (r.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => {})];
+      for (const i of r.identities || [])
+        out.push(item(`🪪 ${i.title}`, [i.name, i.email].filter(Boolean).join(" · "), async () => {
+          const id = await send({ type: "identity", id: i.id });
+          if (!id.error) fillIdentity(id);
+        }));
+      return out;
+    }
+    if (kind === "card") {
+      const r = await send({ type: "cards" });
+      if (r.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => {})];
+      for (const c of r.cards || [])
+        out.push(item(`💳 ${c.title}`, [c.holder, c.last4 && `•••• ${c.last4}`].filter(Boolean).join(" · "), async () => {
+          const card = await send({ type: "card", id: c.id });
+          if (!card.error) fillCard(card);
+        }));
+      return out;
+    }
+    return out;
+  }
+
+  async function openFor(el) {
+    if (!el || dismissed.has(el) || (menu && menuFor === el)) return;
+    const kind = kindOf(el);
+    if (!kind) return;
+    const items = await itemsFor(el, kind);
+    if (document.activeElement !== el || !items.length) return;
     closeMenu();
     menu = document.createElement("div");
     menu.className = "coffre-fort-menu";
     const head = document.createElement("div");
     head.className = "coffre-fort-head";
     head.textContent = "Coffre-fort";
-    menu.append(head);
-    for (const l of logins) {
-      const b = document.createElement("button");
-      b.type = "button";
-      const t = document.createElement("b");
-      t.textContent = l.title;
-      const u = document.createElement("span");
-      u.textContent = l.username;
-      b.append(t, u);
-      b.addEventListener("mousedown", async (e) => {
-        e.preventDefault();
-        closeMenu();
-        await fill(l.id, findFields());
-      });
-      menu.append(b);
-    }
-    const r = anchor.getBoundingClientRect();
+    menu.append(head, ...items);
+    const r = el.getBoundingClientRect();
     menu.style.top = `${window.scrollY + r.bottom + 4}px`;
     menu.style.left = `${window.scrollX + r.left}px`;
-    menu.style.minWidth = `${Math.max(220, r.width)}px`;
+    menu.style.minWidth = `${Math.max(240, r.width)}px`;
     document.body.append(menu);
+    menuFor = el;
   }
 
-  const filled = new WeakSet();
-  const decorated = new WeakSet();
-  let cache = null;
-  let busy = false;
+  document.addEventListener("focusin", (e) => openFor(e.target), true);
+  document.addEventListener("mousedown", (e) => {
+    if (menu && !menu.contains(e.target) && e.target !== menuFor) closeMenu();
+  }, true);
+  document.addEventListener("click", (e) => {
+    if (e.target instanceof HTMLInputElement && e.target === document.activeElement && !menu) {
+      dismissed.delete(e.target);
+      openFor(e.target);
+    }
+  }, true);
+  document.addEventListener("focusout", (e) => {
+    if (e.target === menuFor) setTimeout(() => { if (document.activeElement !== menuFor) closeMenu(); }, 150);
+    if (e.target instanceof HTMLInputElement) dismissed.delete(e.target);
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (!menu || e.target !== menuFor) return;
+    const buttons = [...menu.querySelectorAll("button")];
+    if (e.key === "Escape") {
+      dismissed.add(menuFor);
+      closeMenu();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+      buttons.forEach((b, i) => b.classList.toggle("cf-active", i === active));
+    } else if (e.key === "Enter" && active >= 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      buttons[active].dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    }
+  }, true);
+  // L'utilisateur tape : le menu s'efface.
+  document.addEventListener("input", (e) => {
+    if (e.isTrusted && e.target === menuFor) closeMenu();
+  }, true);
 
   async function scan() {
     if (busy) return;
@@ -117,12 +248,8 @@
           if (!el || decorated.has(el)) continue;
           decorated.add(el);
           el.classList.add("coffre-fort-field");
-          el.addEventListener("focus", () => openMenu(el, cache.logins, findFields()));
-          el.addEventListener("blur", () => setTimeout(closeMenu, 150));
         }
-        if (document.activeElement === fields.user || document.activeElement === fields.pw) {
-          openMenu(document.activeElement, logins, fields);
-        }
+        if (document.activeElement === fields.user || document.activeElement === fields.pw) openFor(document.activeElement);
       }
     } finally {
       busy = false;

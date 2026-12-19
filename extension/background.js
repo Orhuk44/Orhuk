@@ -64,6 +64,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         }
         case "fill":
           return reply(await api("/fill", { id: msg.id, url, strict: true }));
+        case "identities":
+          return reply(await api("/identities"));
+        case "identity":
+          return reply(await api("/identity", { id: msg.id }));
+        case "cards":
+          if (!url.startsWith("https://")) return reply({ cards: [] });
+          return reply(await api("/cards"));
+        case "card":
+          if (!url.startsWith("https://")) return reply({ error: "HTTPS requis" });
+          return reply(await api("/card", { id: msg.id }));
+        case "generate":
+          return reply(await api("/generate", { length: 20 }));
         case "captured": {
           // Identifiants soumis : faut-il proposer de les enregistrer ?
           const { offerSave = true } = await chrome.storage.local.get("offerSave");

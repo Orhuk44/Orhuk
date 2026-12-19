@@ -62,6 +62,7 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 - ⬜ Extension Firefox signée « non listée » (installation permanente sans publication sur le store)
 
 ## 1.3 Passkeys et clés matérielles
+- ✅ (1.6) Menu de suggestions au clic dans un champ (extension) : compte, code 2FA, mot de passe généré, identité, carte
 - ✅ (1.4) Passkeys (WebAuthn) : création et connexion depuis l'extension (Chrome, Edge, Firefox), clés synchronisées avec le coffre
 - ⬜ Passkeys sur Android (Credential Manager, Android 14+)
 - ⬜ Déverrouillage avec une clé de sécurité (YubiKey, FIDO2 hmac-secret) en plus ou à la place de la 2FA
