@@ -1,7 +1,7 @@
 <script>
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask } from "./i18n.js";
   import { call, notify, copy, systemNotify } from "../api.svelte.js";
   import EntryDetail from "./EntryDetail.svelte";
   import EntryEditor from "./EntryEditor.svelte";

@@ -1,4 +1,5 @@
 <script>
+  import { loc } from "./i18n.js";
   import { onMount } from "svelte";
   import { call, strengthLabel } from "../api.svelte.js";
   import { avatarColor, initial } from "./kinds.js";
@@ -84,7 +85,7 @@
           <button class="issue" onclick={() => onOpen(b.id)}>
             <span class="av" style="background:{avatarColor(b.title)}">{initial(b.title)}</span>
             <span class="grow">{b.title}</span>
-            <span class="tag" style="color:var(--danger)">vu {b.count.toLocaleString("fr-FR")} fois</span>
+            <span class="tag" style="color:var(--danger)">vu {b.count.toLocaleString(loc())} fois</span>
           </button>
         {/each}
       {/if}

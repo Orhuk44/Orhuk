@@ -1,3 +1,4 @@
+import { tr, lang } from "./lib/i18n.js";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Appel d'une commande Rust ; les erreurs arrivent sous forme de texte. */
@@ -60,11 +61,13 @@ export async function qrFromFile(file) {
 
 // Notification système (si autorisée), sinon simple message dans l'app.
 export async function systemNotify(title, body) {
+  title = tr(title);
+  body = tr(body);
   try {
     const n = await import("@tauri-apps/plugin-notification");
     let ok = await n.isPermissionGranted();
     if (!ok) ok = (await n.requestPermission()) === "granted";
     if (ok) { n.sendNotification({ title, body }); return; }
   } catch {}
-  notify(`${title} : ${body}`);
+  notify(`${title}${lang() === "en" ? ":" : " :"} ${body}`);
 }

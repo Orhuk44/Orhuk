@@ -1,7 +1,8 @@
 <script>
+  import { loc } from "./i18n.js";
   // Kit d'urgence : affiche la clé de récupération et permet de l'imprimer.
   let { code, onClose } = $props();
-  const date = new Date().toLocaleDateString("fr-FR", { dateStyle: "long" });
+  const date = new Date().toLocaleDateString(loc(), { dateStyle: "long" });
 </script>
 
 <div class="modal-bg" role="presentation">

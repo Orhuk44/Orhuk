@@ -54,9 +54,9 @@ class CoffreAutofillService : AutofillService() {
                     val creds = AutofillBridge.obj(this, "fill", JSONObject().put("id", m.getString("id")))
                     builder.addDataset(dataset(this, form.username, form.password, creds, label(m)))
                 }
-                builder.addDataset(authDataset(form, if (count == 0) "Coffre-fort : choisir un identifiant" else "Coffre-fort : autre identifiant…", 1))
+                builder.addDataset(authDataset(form, if (count == 0) L.t("Coffre-fort : choisir un identifiant") else L.t("Coffre-fort : autre identifiant…"), 1))
             } else {
-                builder.addDataset(authDataset(form, "Déverrouiller Coffre-fort", 0))
+                builder.addDataset(authDataset(form, L.t("Déverrouiller Coffre-fort"), 0))
             }
             if (form.password != null) {
                 var type = SaveInfo.SAVE_DATA_TYPE_PASSWORD
@@ -73,7 +73,7 @@ class CoffreAutofillService : AutofillService() {
         val form = try {
             StructureParser.parse(request.fillContexts.last().structure)
         } catch (e: Exception) {
-            callback.onFailure("Formulaire illisible"); return
+            callback.onFailure(L.t("Formulaire illisible")); return
         }
         if (form.passwordValue.isEmpty()) {
             callback.onSuccess(); return
@@ -84,7 +84,7 @@ class CoffreAutofillService : AutofillService() {
             if (status.optBoolean("unlocked")) {
                 val r = AutofillBridge.obj(this, "save", args)
                 if (!r.optBoolean("unchanged")) {
-                    toast(this, if (r.optBoolean("updated")) "Mot de passe mis à jour dans Coffre-fort" else "Identifiant enregistré dans Coffre-fort")
+                    toast(this, if (r.optBoolean("updated")) L.t("Mot de passe mis à jour dans Coffre-fort") else L.t("Identifiant enregistré dans Coffre-fort"))
                 }
                 callback.onSuccess(); return
             }
@@ -98,10 +98,10 @@ class CoffreAutofillService : AutofillService() {
                 val pi = PendingIntent.getActivity(this, 2, intent, PendingIntent.FLAG_CANCEL_CURRENT or mutableFlag())
                 callback.onSuccess(pi.intentSender)
             } else {
-                callback.onFailure("Ouvre et déverrouille Coffre-fort pour enregistrer cet identifiant")
+                callback.onFailure(L.t("Ouvre et déverrouille Coffre-fort pour enregistrer cet identifiant"))
             }
         } catch (e: Exception) {
-            callback.onFailure(e.message ?: "Erreur")
+            callback.onFailure(e.message ?: L.t("Erreur"))
         }
     }
 

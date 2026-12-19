@@ -1,7 +1,8 @@
 <script>
+  import { loc } from "./i18n.js";
   // Accès d'urgence : une page par proche, avec sa part du secret.
   let { shares, holders, threshold, onClose } = $props();
-  const date = new Date().toLocaleDateString("fr-FR", { dateStyle: "long" });
+  const date = new Date().toLocaleDateString(loc(), { dateStyle: "long" });
   let shown = $state(0);
   const all = $derived(shares.map((s, i) => ({ share: s, holder: holders[i] || `Proche ${i + 1}` })));
 </script>

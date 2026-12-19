@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { save, ask, open } from "@tauri-apps/plugin-dialog";
+  import { save, ask, open, langSetting, setLang, loc } from "./i18n.js";
   import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
   import { call, notify, copyText } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
@@ -243,7 +243,7 @@
   }
 
   const durations = [[60, "1 min"], [300, "5 min"], [900, "15 min"], [1800, "30 min"], [3600, "1 h"], [0, "Jamais"]];
-  const fmt = (ms) => (ms ? new Date(ms).toLocaleString("fr-FR") : "jamais");
+  const fmt = (ms) => (ms ? new Date(ms).toLocaleString(loc()) : "jamais");
 </script>
 
 <h2>Réglages</h2>
@@ -290,6 +290,12 @@
       <option value="sombre">Sombre</option>
       <option value="clair">Clair</option>
     </select>
+    <label for="langue">Langue (sur cet appareil)</label>
+    <select id="langue" value={langSetting()} onchange={(e) => setLang(e.currentTarget.value)}>
+      <option value="auto">Automatique</option>
+      <option value="fr">Français</option>
+      <option value="en">English</option>
+    </select>
   </section>
 
   <section class="card">
@@ -332,7 +338,7 @@
       <h3 style="margin-top:20px">Accès d'urgence par des proches</h3>
       <p class="muted">Découpe une clé d'accès en plusieurs parts, une par personne de confiance. Seules, elles ne servent à rien ; ensemble (par exemple 2 sur 3), elles ouvrent le coffre si tu ne le peux plus. Aucun serveur : tout est sur papier.</p>
       {#if emergency}
-        <p>✅ {emergency.threshold} parts sur {emergency.holders.length} : {emergency.holders.join(", ")} (créé le {new Date(emergency.created).toLocaleDateString("fr-FR")}).</p>
+        <p>✅ {emergency.threshold} parts sur {emergency.holders.length} : {emergency.holders.join(", ")} (créé le {new Date(emergency.created).toLocaleDateString(loc())}).</p>
       {/if}
       <details>
         <summary>{emergency ? "Refaire le partage" : "Configurer"}</summary>
@@ -352,7 +358,7 @@
       {#if emergency}<button class="danger" style="margin-top:8px" onclick={removeEmergency}>Supprimer l'accès d'urgence</button>{/if}
       {#if bio?.available || bio?.enabled}
         <h3 style="margin-top:20px">{bio.label === "Windows Hello" ? "Windows Hello" : "Empreinte digitale"} (cet appareil seulement)</h3>
-        <p class="muted">{bio.label === "Windows Hello" ? "Déverrouille avec ton visage, ton empreinte ou ton code PIN Windows. La clé du coffre est protégée par ton compte Windows." : "Déverrouille avec ton empreinte. La clé du coffre est protégée par la puce de sécurité du téléphone."} La 2FA n'est pas redemandée ; elle reste exigée avec le mot de passe maître.</p>
+        <p class="muted">{bio.label === "Windows Hello" ? "Déverrouille avec ton visage, ton empreinte ou ton code PIN Windows. La clé du coffre est protégée par ton compte Windows." : "Déverrouille avec ton empreinte. La clé du coffre est protégée par la puce de sécurité du téléphone."} <span>La 2FA n'est pas redemandée ; elle reste exigée avec le mot de passe maître.</span></p>
         {#if bio.enabled}
           <p>✅ Activé.</p>
           <button class="danger" onclick={async () => { await call("bio_disable"); bio = await call("bio_status"); }}>Désactiver</button>

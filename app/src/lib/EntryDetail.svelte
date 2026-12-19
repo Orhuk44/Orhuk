@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ask, loc } from "./i18n.js";
   import { call, copy, copyText, notify } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
   import ShareDialog from "./ShareDialog.svelte";
@@ -94,7 +94,7 @@
     return days;
   });
 
-  const fmt = (ms) => new Date(ms).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+  const fmt = (ms) => new Date(ms).toLocaleString(loc(), { dateStyle: "medium", timeStyle: "short" });
   const href = (u) => (u.includes("://") ? u : `https://${u}`);
 </script>
 
@@ -126,7 +126,7 @@
       <div class="field">
         <div class="k">Clés d'accès (passkeys)</div>
         {#each entry.passkeys as p}
-          <div class="row"><span class="grow">🔑 {p.rp_id} · {p.user_name || p.user_display_name || "compte"} <span class="muted small">créée le {new Date(p.created).toLocaleDateString("fr-FR")}</span></span>
+          <div class="row"><span class="grow">🔑 {p.rp_id} · {p.user_name || p.user_display_name || "compte"} <span class="muted small">créée le {new Date(p.created).toLocaleDateString(loc())}</span></span>
           {#if !trashed}<button class="icon danger" onclick={() => deletePasskey(p)}>Supprimer</button>{/if}</div>
         {/each}
       </div>

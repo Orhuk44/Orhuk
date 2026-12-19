@@ -79,7 +79,8 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 - ✅ Sauvegardes chiffrées automatiques dans un dossier (OneDrive, clé USB…) et restauration depuis un fichier
 - ✅ Notifications : mots de passe expirés, nouvelles fuites détectées (vérification hebdomadaire)
 - ✅ Codes Steam Guard
-- ⬜ Raccourcis personnalisables, interface en anglais
+- ✅ (1.5) Interface en anglais (Réglages › Apparence › Langue ; remplissage Android selon la langue du téléphone) — l'extension navigateur reste en français
+- ⬜ Raccourcis personnalisables
 
 ## Nouvelles idées (recherche de décembre 2026)
 - ⬜ Sites qui proposent la 2FA alors que tu ne l'as pas activée (liste publique 2fa.directory)

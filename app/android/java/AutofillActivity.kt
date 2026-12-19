@@ -111,10 +111,10 @@ class AutofillActivity : AppCompatActivity() {
         val status = try {
             AutofillBridge.obj(this, "status")
         } catch (e: Exception) {
-            showError(e.message ?: "Erreur"); return
+            showError(e.message ?: L.t("Erreur")); return
         }
         if (!status.optBoolean("exists")) {
-            showError("Aucun coffre sur ce téléphone : ouvre d'abord l'application Coffre-fort.")
+            showError(L.t("Aucun coffre sur ce téléphone : ouvre d'abord l'application Coffre-fort."))
             return
         }
         if (!status.optBoolean("unlocked")) {
@@ -130,11 +130,11 @@ class AutofillActivity : AppCompatActivity() {
 
     private fun showUnlock(status: JSONObject) {
         root.removeAllViews()
-        header(if (mode == MODE_SAVE) "Enregistrer l'identifiant" else "Déverrouiller pour remplir")
+        header(if (mode == MODE_SAVE) L.t("Enregistrer l'identifiant") else L.t("Déverrouiller pour remplir"))
         val error = text("", 14f, danger)
         val bio = status.optString("bio", "")
         if (bio.isNotEmpty() && bio != "null") {
-            root.addView(button("Utiliser l'empreinte", true) { startBiometric(bio, error) })
+            root.addView(button(L.t("Utiliser l'empreinte"), true) { startBiometric(bio, error) })
             if (!bioTried) {
                 bioTried = true
                 root.post { startBiometric(bio, error) }
@@ -142,38 +142,38 @@ class AutofillActivity : AppCompatActivity() {
         }
         val usePin = status.optBoolean("pin")
         if (usePin) {
-            val pin = field("Code PIN", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+            val pin = field(L.t("Code PIN"), InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
             root.addView(pin)
-            root.addView(button("Déverrouiller avec le PIN", bio.isEmpty() || bio == "null") {
+            root.addView(button(L.t("Déverrouiller avec le PIN"), bio.isEmpty() || bio == "null") {
                 runUnlock("unlock_pin", JSONObject().put("pin", pin.text.toString()), error)
             })
             pin.setOnEditorActionListener { _, a, _ ->
                 if (a == EditorInfo.IME_ACTION_DONE) runUnlock("unlock_pin", JSONObject().put("pin", pin.text.toString()), error)
                 false
             }
-            root.addView(text("ou avec le mot de passe maître :", 13f, muted).apply { setPadding(0, dp(18), 0, 0) })
+            root.addView(text(L.t("ou avec le mot de passe maître :"), 13f, muted).apply { setPadding(0, dp(18), 0, 0) })
         }
-        val pw = field("Mot de passe maître", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val pw = field(L.t("Mot de passe maître"), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         root.addView(pw)
-        val totp = if (status.optBoolean("totp")) field("Code 2FA (6 chiffres)", InputType.TYPE_CLASS_NUMBER).also { root.addView(it) } else null
-        root.addView(button("Déverrouiller", !usePin && (bio.isEmpty() || bio == "null")) {
+        val totp = if (status.optBoolean("totp")) field(L.t("Code 2FA (6 chiffres)"), InputType.TYPE_CLASS_NUMBER).also { root.addView(it) } else null
+        root.addView(button(L.t("Déverrouiller"), !usePin && (bio.isEmpty() || bio == "null")) {
             val args = JSONObject().put("password", pw.text.toString())
             if (totp != null) args.put("totp", totp.text.toString())
             runUnlock("unlock", args, error)
         })
         root.addView(error)
-        root.addView(button("Annuler", false) { cancel() })
+        root.addView(button(L.t("Annuler"), false) { cancel() })
         if (!usePin && (bio.isEmpty() || bio == "null")) pw.requestFocus()
     }
 
     private fun runUnlock(method: String, args: JSONObject, error: TextView) {
-        error.text = "Vérification…"
+        error.text = L.t("Vérification…")
         error.setTextColor(muted)
         Thread {
             val msg = try {
                 AutofillBridge.run(this, method, args); null
             } catch (e: Exception) {
-                e.message ?: "Erreur"
+                e.message ?: L.t("Erreur")
             }
             runOnUiThread {
                 if (msg == null) refresh() else {
@@ -191,17 +191,17 @@ class AutofillActivity : AppCompatActivity() {
             val iv = Base64.decode(parts[1], Base64.NO_WRAP)
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val key = ks.getKey(KEY_ALIAS, null) as? SecretKey
-                ?: throw IllegalStateException("Empreinte non configurée")
+                ?: throw IllegalStateException(L.t("Empreinte non configurée"))
             val cipher = Cipher.getInstance("${KeyProperties.KEY_ALGORITHM_AES}/${KeyProperties.BLOCK_MODE_GCM}/${KeyProperties.ENCRYPTION_PADDING_NONE}")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
             val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     try {
-                        val c = result.cryptoObject?.cipher ?: throw IllegalStateException("Empreinte refusée")
+                        val c = result.cryptoObject?.cipher ?: throw IllegalStateException(L.t("Empreinte refusée"))
                         val keyB64 = String(c.doFinal(data), Charsets.UTF_8)
                         runUnlock("unlock_key", JSONObject().put("key", keyB64), error)
                     } catch (e: Exception) {
-                        error.text = e.message ?: "Erreur"
+                        error.text = e.message ?: L.t("Erreur")
                     }
                 }
 
@@ -211,13 +211,13 @@ class AutofillActivity : AppCompatActivity() {
             })
             val info = BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Coffre-fort")
-                .setSubtitle(if (mode == MODE_SAVE) "Enregistrer l'identifiant" else "Remplir un identifiant")
-                .setNegativeButtonText("Utiliser le mot de passe")
+                .setSubtitle(if (mode == MODE_SAVE) L.t("Enregistrer l'identifiant") else L.t("Remplir un identifiant"))
+                .setNegativeButtonText(L.t("Utiliser le mot de passe"))
                 .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG)
                 .build()
             prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
         } catch (e: Exception) {
-            error.text = "Empreinte indisponible : utilise le mot de passe (${e.message ?: e.javaClass.simpleName})"
+            error.text = L.t("Empreinte indisponible : utilise le mot de passe") + " (${e.message ?: e.javaClass.simpleName})"
         }
     }
 
@@ -228,10 +228,10 @@ class AutofillActivity : AppCompatActivity() {
         val res = try {
             AutofillBridge.obj(this, "search", target().put("query", query))
         } catch (e: Exception) {
-            showError(e.message ?: "Erreur"); return
+            showError(e.message ?: L.t("Erreur")); return
         }
-        header("Remplir : ${res.optString("title")}")
-        val search = field("Rechercher dans le coffre", InputType.TYPE_CLASS_TEXT)
+        header(L.t("Remplir : ") + res.optString("title"))
+        val search = field(L.t("Rechercher dans le coffre"), InputType.TYPE_CLASS_TEXT)
         search.setText(query)
         root.addView(search)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -241,11 +241,11 @@ class AutofillActivity : AppCompatActivity() {
             val matches = r.getJSONArray("matches")
             val others = r.getJSONArray("others")
             if (matches.length() == 0 && others.length() == 0) {
-                list.addView(text(if (search.text.isEmpty()) "Aucun identifiant pour cette app. Recherche-le ci-dessus : il sera associé à l'app pour la prochaine fois." else "Aucun résultat.", 14f, muted))
+                list.addView(text(if (search.text.isEmpty()) L.t("Aucun identifiant pour cette app. Recherche-le ci-dessus : il sera associé à l'app pour la prochaine fois.") else L.t("Aucun résultat."), 14f, muted))
             }
             addEntries(list, matches, false)
             if (others.length() > 0) {
-                list.addView(text("Autres résultats", 13f, muted).apply { setPadding(0, dp(14), 0, dp(4)) })
+                list.addView(text(L.t("Autres résultats"), 13f, muted).apply { setPadding(0, dp(14), 0, dp(4)) })
                 addEntries(list, others, true)
             }
         }
@@ -260,7 +260,7 @@ class AutofillActivity : AppCompatActivity() {
                 }
             }
         })
-        root.addView(button("Annuler", false) { cancel() })
+        root.addView(button(L.t("Annuler"), false) { cancel() })
     }
 
     private fun addEntries(list: LinearLayout, arr: JSONArray, link: Boolean) {
@@ -299,7 +299,7 @@ class AutofillActivity : AppCompatActivity() {
             setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset))
             finish()
         } catch (e: Exception) {
-            showError(e.message ?: "Erreur")
+            showError(e.message ?: L.t("Erreur"))
         }
     }
 
@@ -310,7 +310,7 @@ class AutofillActivity : AppCompatActivity() {
             putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true)
         }
         cm.setPrimaryClip(clip)
-        CoffreAutofillService.toast(this, "Code 2FA copié : colle-le à l'étape suivante")
+        CoffreAutofillService.toast(this, L.t("Code 2FA copié : colle-le à l'étape suivante"))
     }
 
     // ---------- Enregistrement ----------
@@ -321,10 +321,10 @@ class AutofillActivity : AppCompatActivity() {
         try {
             val r = AutofillBridge.obj(this, "save", args)
             if (!r.optBoolean("unchanged")) {
-                CoffreAutofillService.toast(this, if (r.optBoolean("updated")) "Mot de passe mis à jour dans Coffre-fort" else "Identifiant enregistré dans Coffre-fort")
+                CoffreAutofillService.toast(this, if (r.optBoolean("updated")) L.t("Mot de passe mis à jour dans Coffre-fort") else L.t("Identifiant enregistré dans Coffre-fort"))
             }
         } catch (e: Exception) {
-            CoffreAutofillService.toast(this, e.message ?: "Erreur")
+            CoffreAutofillService.toast(this, e.message ?: L.t("Erreur"))
         }
         setResult(Activity.RESULT_OK)
         finish()
@@ -341,7 +341,7 @@ class AutofillActivity : AppCompatActivity() {
         root.removeAllViews()
         header("Coffre-fort")
         root.addView(text(msg, 15f, danger))
-        root.addView(button("Fermer", true) { cancel() })
+        root.addView(button(L.t("Fermer"), true) { cancel() })
     }
 
     private fun header(sub: String) {

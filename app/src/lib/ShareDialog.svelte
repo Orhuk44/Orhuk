@@ -1,5 +1,5 @@
 <script>
-  import { save } from "@tauri-apps/plugin-dialog";
+  import { save } from "./i18n.js";
   import { call, copyText, notify } from "../api.svelte.js";
 
   let { entry, onClose } = $props();

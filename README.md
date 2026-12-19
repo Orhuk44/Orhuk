@@ -1,6 +1,6 @@
 # Coffre-fort
 
-Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème sombre ou clair.
+Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème sombre ou clair, en français ou en anglais.
 
 ## Fonctions
 - Coffre chiffré localement : **Argon2id** (64 Mio, 3 passes) + **XChaCha20-Poly1305**.
