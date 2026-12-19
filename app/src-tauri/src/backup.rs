@@ -119,6 +119,28 @@ pub fn backup_now(state: State<AppState>) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn copies_and_rotates() {
+        let dir = std::env::temp_dir().join(format!("bk-{}", std::process::id()));
+        let out = dir.join("sauv");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let st = crate::state::AppState::new(dir.clone());
+        std::fs::write(st.0.vault_path(), "{}").unwrap();
+        super::store(&st.0, &super::BackupConfig { dir: Some(out.to_string_lossy().into()), keep: 2, last: 0 }).unwrap();
+        for d in ["2020-01-01", "2020-01-02", "2020-01-03"] {
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(out.join(format!("Coffre-fort Personnel {d}.cfv")), "{}").unwrap();
+        }
+        assert!(super::run(&st.0, false).unwrap().is_some());
+        assert!(super::run(&st.0, false).unwrap().is_none(), "une seule par jour");
+        let mut names: Vec<_> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names.len(), 2);
+        assert!(names[0].contains("2020-01-03"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn dates() {
         assert_eq!(super::date_stamp(0), "1970-01-01");
         assert_eq!(super::date_stamp(1_766_102_400_000), "2025-12-19");

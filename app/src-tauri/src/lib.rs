@@ -9,6 +9,7 @@ mod state;
 mod backup;
 mod biometric;
 mod share;
+mod sshagent;
 mod sync;
 
 use state::AppState;
@@ -41,6 +42,7 @@ pub fn run() {
             start_auto_lock(app.handle().clone(), state.clone());
             #[cfg(desktop)]
             {
+                sshagent::autostart(state.clone(), app.handle().clone());
                 bridge::start(state, app.handle().clone());
                 register_global_shortcut(app)?;
                 build_tray(app)?;
@@ -81,6 +83,8 @@ pub fn run() {
             biometric::bio_enable,
             biometric::bio_disable,
             biometric::unlock_bio,
+            sshagent::ssh_agent_status,
+            sshagent::ssh_agent_set,
             commands::totp_code,
             commands::copy_field,
             commands::copy_text,

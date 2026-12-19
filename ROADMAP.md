@@ -33,7 +33,7 @@ Légende : ✅ fait · 🚧 en cours · ⬜ à faire · 🔑 demande un service 
 
 ## 0.7 Sécurité avancée ✅
 - ✅ Partage ponctuel sécurisé d'une entrée : fichier HTML chiffré (AES-256-GCM) + phrase secrète transmise à part, sans serveur
-- ✅ 🔑 Surveillance des fuites pour les adresses e-mail (avec ta clé API Have I Been Pwned)
+- ✅ Surveillance des fuites pour les adresses e-mail (XposedOrNot gratuit, ou Have I Been Pwned avec ta clé)
 
 ## 1.0 ✅
 - ✅ Revue de sécurité du code (pont de l'extension, correspondance des domaines, presse-papier exclu de l'historique Windows, corbeille exclue du remplissage)
@@ -46,36 +46,46 @@ Légende : ✅ fait · 🚧 en cours · ⬜ à faire · 🔑 demande un service 
 
 Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 
-## 1.1 Android au quotidien
+## 1.1–1.2 ✅ (sauf mention contraire)
+
+### Android au quotidien
 - ⬜ Service de remplissage automatique Android (applis et navigateurs) : demande du code Kotlin natif (Autofill Framework)
-- ⬜ Déverrouillage par empreinte / visage sur Android (plugin officiel biometric de Tauri)
-- ⬜ Export, sauvegarde et partage sécurisé depuis le téléphone (enregistrement via le sélecteur de fichiers Android)
+- ✅ Déverrouillage par empreinte sur Android (clé protégée par le Keystore du téléphone)
+- ⬜ Export et partage sécurisé depuis le téléphone (enregistrement via le sélecteur de fichiers Android)
 - ⬜ Synchro automatique à l'ouverture et en arrière-plan sur le téléphone
 
-## 1.2 Windows et navigateur
-- ⬜ Déverrouillage par Windows Hello (empreinte, visage ou PIN Windows), clé protégée par le TPM
-- ⬜ Liste publique des suffixes (PSL) pour reconnaître les domaines comme `github.io` ou `co.uk`
-- ⬜ Remplissage des cartes bancaires dans le navigateur
-- ⬜ Générateur dans l'extension (clic droit sur un champ mot de passe)
+### Windows et navigateur
+- ✅ Déverrouillage par Windows Hello (empreinte, visage ou PIN Windows), clé protégée par le compte Windows
+- ✅ Liste publique des suffixes (PSL) pour reconnaître les domaines comme `github.io` ou `co.uk`
+- ✅ Remplissage des cartes bancaires dans le navigateur (HTTPS uniquement)
+- ✅ Générateur dans l'extension (clic droit sur un champ, ou depuis la fenêtre de l'extension)
 - ⬜ Extension Firefox signée « non listée » (installation permanente sans publication sur le store)
 
 ## 1.3 Passkeys et clés matérielles
 - ⬜ Passkeys (WebAuthn) : création et connexion depuis l'extension — gros chantier
 - ⬜ Déverrouillage avec une clé de sécurité (YubiKey, FIDO2 hmac-secret) en plus ou à la place de la 2FA
-- ⬜ Agent SSH : utiliser les clés SSH du coffre directement (Windows OpenSSH)
+- ✅ Agent SSH : utiliser les clés SSH du coffre directement (Windows OpenSSH)
 
 ## 1.4 Partage et proches
 - ⬜ Coffre partagé avec une autre personne (chiffrement à clé publique X25519, via un dépôt GitHub commun)
 - ⬜ Accès d'urgence : une personne de confiance demande l'accès, accordé automatiquement après un délai si tu ne refuses pas (demande un dépôt commun ou un petit serveur)
 
 ## 1.5 Confort
-- ⬜ 🔑 Mises à jour automatiques : demande un dépôt public pour les seules versions (ou un serveur de mises à jour)
-- ⬜ Import direct des fichiers KeePass `.kdbx`
-- ⬜ Sauvegardes chiffrées automatiques et planifiées dans un dossier (OneDrive, clé USB…)
-- ⬜ Notifications : mots de passe expirés, nouvelles fuites détectées
-- ⬜ Codes Steam Guard, raccourcis personnalisables, interface en anglais
+- ✅ Mises à jour automatiques (dépôt public) ; Android et exe portable : avertissement + lien
+- ✅ Import direct des fichiers KeePass `.kdbx` (mot de passe ; fichier-clé pas encore pris en charge)
+- ✅ Sauvegardes chiffrées automatiques dans un dossier (OneDrive, clé USB…) et restauration depuis un fichier
+- ✅ Notifications : mots de passe expirés, nouvelles fuites détectées (vérification hebdomadaire)
+- ✅ Codes Steam Guard
+- ⬜ Raccourcis personnalisables, interface en anglais
+
+## Nouvelles idées (recherche de décembre 2026)
+- ⬜ Sites qui proposent la 2FA alors que tu ne l'as pas activée (liste publique 2fa.directory)
+- ⬜ Alias e-mail à l'inscription (SimpleLogin ou addy.io, avec ta clé) pour ne jamais donner ta vraie adresse
+- ⬜ Mode voyage : cacher certains coffres de l'appareil le temps d'un passage de frontière
+- ⬜ Règles de mot de passe par site (longueur maximale, caractères refusés) reconnues automatiquement
 
 ## Sécurité à long terme
 - ⬜ 🔑 Exe signé (certificat de signature de code, ou Azure Trusted Signing ~10 $/mois) pour supprimer l'alerte SmartScreen
-- ⬜ Builds reproductibles et vérification de l'empreinte des fichiers publiés
+- ✅ Empreintes SHA-256 des fichiers publiés (SHA256SUMS.txt dans chaque version)
+- ⬜ Builds reproductibles
 - ⬜ Audit de sécurité externe si l'app est un jour partagée à d'autres personnes

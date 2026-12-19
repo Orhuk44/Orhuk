@@ -5,22 +5,25 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 ## Fonctions
 - Coffre chiffré localement : **Argon2id** (64 Mio, 3 passes) + **XChaCha20-Poly1305**.
 - Mot de passe maître + **2FA** (code TOTP de Google Authenticator, Aegis…) au déverrouillage.
-- **Kit d'urgence** imprimable (clé de récupération) et **code PIN** de déverrouillage rapide par appareil.
+- **Kit d'urgence** imprimable (clé de récupération), **code PIN**, **Windows Hello** sur PC et **empreinte** sur Android.
 - **Plusieurs coffres** (perso, travail…), chacun avec son mot de passe et sa synchro.
 - Connexions, signets, identités (pour remplir les formulaires), cartes bancaires, notes sécurisées.
 - Dossiers et sous-dossiers, tags, favoris, champs personnalisés, **pièces jointes chiffrées**, historique des mots de passe et des 10 dernières versions de chaque entrée, rappel de changement (expiration).
 - Affichage en tuiles ou en liste, bouton « Ouvrir et remplir », recherche rapide globale **Ctrl+Maj+Espace**.
-- Codes 2FA de tes comptes affichés dans l'app ; ajout en scannant le QR code (caméra sur Android, image sur PC).
+- Codes 2FA de tes comptes (y compris Steam Guard) ; ajout en scannant le QR code (caméra sur Android, image sur PC).
 - Générateur de mots de passe et de phrases de passe (liste de 4096 mots français).
 - Copie avec **effacement automatique du presse-papier** (et exclusion de l'historique Win+V), **verrouillage après inactivité**.
-- **Centre de sécurité** : score, mots de passe faibles, réutilisés, anciens, et vérification des fuites (Have I Been Pwned, sans envoyer tes mots de passe), doublons avec fusion, surveillance des adresses e-mail (clé API HIBP facultative).
+- **Centre de sécurité** : score, mots de passe faibles, réutilisés, anciens, et vérification des fuites (Have I Been Pwned, sans envoyer tes mots de passe), doublons avec fusion, surveillance gratuite des adresses e-mail (XposedOrNot, ou Have I Been Pwned avec ta clé), vérification automatique chaque semaine avec notification.
 - **Partage sécurisé** d'une entrée : fichier HTML chiffré à ouvrir dans n'importe quel navigateur, avec une phrase secrète transmise à part.
 - Corbeille avec restauration, clés SSH, saisie automatique dans les applis Windows (**Ctrl+Alt+A**).
 - Verrouillage quand Windows se verrouille ou sort de veille ; icône dans la zone de notification ; lancement au démarrage (option) ; mode portable (`portable.txt` à côté de l'exe).
 - Android : captures d'écran bloquées dans l'app.
-- **Import** : Chrome / Edge / Firefox, Bitwarden (CSV/JSON), KeePass / KeePassXC (CSV/XML), 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV générique. Export CSV et sauvegarde chiffrée.
+- **Import** : fichiers KeePass `.kdbx`, Chrome / Edge / Firefox, Bitwarden (CSV/JSON), KeePass / KeePassXC (CSV/XML), 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV générique. Export CSV et sauvegarde chiffrée.
+- **Sauvegardes automatiques** quotidiennes dans le dossier de ton choix, restauration depuis un fichier.
+- **Agent SSH** sous Windows : `ssh` et `git` utilisent les clés SSH du coffre.
+- **Mises à jour automatiques** (version installée sur Windows) ; sur Android et avec l'exe portable, l'app prévient et ouvre la page de téléchargement.
 - **Synchronisation** entre appareils via un dépôt GitHub privé (seul le fichier chiffré y est envoyé) ; transfert vers le téléphone par QR code.
-- **Extension navigateur** (Chrome, Edge, Firefox) : remplissage automatique des connexions, remplissage des formulaires avec une identité, proposition d'enregistrer les nouveaux mots de passe.
+- **Extension navigateur** (Chrome, Edge, Firefox) : remplissage automatique des connexions, remplissage des formulaires avec une identité ou une carte bancaire, générateur (clic droit dans un champ), proposition d'enregistrer les nouveaux mots de passe.
 
 ## Télécharger
 Les builds sont produits par GitHub Actions (onglet **Actions** ou **Releases**) :
@@ -57,16 +60,25 @@ L'option se désactive dans les options de l'extension.
 | Ctrl+E / Échap | modifier / fermer |
 
 ## Mises à jour
-Réglages → À propos → « Voir la dernière version » ouvre la page Releases. Télécharge le nouvel installeur
-(ou le nouvel exe portable / APK) et lance-le : le coffre est conservé. Les mises à jour automatiques ne sont pas
-possibles tant que le dépôt est privé (l'app n'a pas d'accès anonyme aux Releases).
+L'app vérifie une fois par jour s'il existe une nouvelle version. Version installée sur Windows : Réglages → À propos →
+« Rechercher une mise à jour » télécharge, vérifie la signature et installe. Android et exe portable : la page de
+téléchargement s'ouvre. Le coffre est toujours conservé.
+
+## Secrets de publication (GitHub Actions)
+Le dépôt ne contient aucune clé. Pour que la CI signe les fichiers, ajoute dans GitHub → Settings → Secrets and
+variables → Actions :
+- `ANDROID_KEYSTORE` : le fichier de clé Android encodé en base64, et `ANDROID_KEYSTORE_PASSWORD` : son mot de passe.
+  Sans eux, l'APK est signé avec une clé temporaire et n'est pas publié (il ne pourrait pas mettre à jour l'app installée).
+- `TAURI_SIGNING_PRIVATE_KEY` : la clé privée des mises à jour (la clé publique est dans `tauri.conf.json`).
+  Sans elle, la version est publiée mais sans mise à jour automatique.
 
 ## Sécurité, en bref
 - Rien ne quitte l'appareil en clair : la synchro et les sauvegardes ne contiennent que le fichier chiffré.
 - Le pont de l'extension n'écoute que sur 127.0.0.1, exige le jeton d'appairage, refuse les requêtes venant de pages web,
   et ne donne un mot de passe que pour le site de l'entrée.
 - Après 3 échecs, chaque tentative de déverrouillage est ralentie ; le code PIN est effacé après 3 erreurs.
-- La clé Android de signature est dans le dépôt (privé, usage perso) : ne rends pas le dépôt public sans la changer.
+- Aucune clé de signature n'est dans le dépôt : elles sont dans les secrets GitHub Actions.
+- Windows Hello et l'empreinte ne remplacent pas le mot de passe maître : la clé du coffre est protégée par ton compte Windows (DPAPI) ou par la puce de sécurité du téléphone.
 
 Voir aussi la [feuille de route](ROADMAP.md).
 

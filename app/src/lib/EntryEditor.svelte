@@ -106,7 +106,7 @@
     <textarea id="sshpub" class="mono" rows="3" bind:value={f.ssh_public_key} placeholder="ssh-ed25519 AAAA…"></textarea>
     <label for="sshpriv">Clé privée</label>
     <textarea id="sshpriv" class="mono" rows="6" bind:value={f.password} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" autocomplete="off"></textarea>
-    <p class="muted" style="font-size:12px">Ajoute la phrase de passe de la clé dans un champ personnalisé masqué.</p>
+    <p class="muted" style="font-size:12px">Si la clé a une phrase de passe, ajoute un champ personnalisé masqué nommé « Phrase de passe » (utile pour l'agent SSH).</p>
   {/if}
 
   {#if f.kind === "login" || f.kind === "card"}

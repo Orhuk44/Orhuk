@@ -22,6 +22,12 @@
   }
   let version = $state("");
   getVersion().then((v) => (version = v)).catch(() => {});
+  let agent = $state(null);
+  call("ssh_agent_status").then((a) => (agent = a)).catch(() => {});
+  async function toggleAgent() {
+    try { agent = await call("ssh_agent_set", { enabled: !agent.enabled }); notify(agent.enabled ? "Agent SSH activé" : "Agent SSH désactivé"); }
+    catch (e) { notify(e, "error"); }
+  }
   let bio = $state(null);
   call("bio_status").then((b) => (bio = b)).catch(() => {});
   let backup = $state(null);
@@ -376,6 +382,10 @@
         <li><b>Ctrl+Alt+A</b> : saisie automatique dans l'application active (identifiant, Tab, mot de passe, Entrée)</li>
       </ul>
       <p class="muted">Dans l'application : <b>Ctrl+F</b> rechercher, <b>Ctrl+N</b> nouvelle entrée, <b>Ctrl+L</b> verrouiller, <b>Ctrl+G</b> générateur, <b>Ctrl+,</b> réglages, <b>Échap</b> fermer le panneau ; sur une entrée ouverte, <b>Ctrl+B</b> copie l'identifiant, <b>Ctrl+C</b> (sans texte sélectionné) le mot de passe, <b>Ctrl+T</b> le code 2FA, <b>Ctrl+E</b> modifie.</p>
+      {#if agent?.supported}
+        <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" checked={agent.enabled} onchange={toggleAgent} /> Agent SSH : utiliser les clés SSH du coffre avec ssh et git</label>
+        <p class="muted small">{agent.enabled ? `${agent.keys} clé(s) disponible(s) quand le coffre est déverrouillé. ` : ""}Remplace l'agent OpenSSH de Windows : arrête d'abord le service « OpenSSH Authentication Agent ». Une notification s'affiche à chaque utilisation d'une clé.</p>
+      {/if}
       <p class="muted">Le coffre se verrouille aussi quand Windows se verrouille ou sort de veille. Mode portable (clé USB) : place un fichier <span class="mono">portable.txt</span> à côté de l'exe, le coffre sera rangé dans un dossier <span class="mono">donnees</span> à côté.</p>
     </section>
   {/if}

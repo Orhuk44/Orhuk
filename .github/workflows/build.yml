@@ -140,12 +140,11 @@ jobs:
           BT="$ANDROID_HOME/build-tools/34.0.0"
           if [ -n "$KS_B64" ]; then
             echo "$KS_B64" | base64 -d > /tmp/ks.jks; KS=/tmp/ks.jks; PASS="$KS_PASS_SECRET"
-          elif [ -f app/android-signing/coffre-fort.jks ]; then
-            KS=app/android-signing/coffre-fort.jks; PASS=coffre-fort-android
           else
             # Sans les secrets, clé jetable : l'APK s'installe mais ne met pas à jour une version existante.
             echo "::warning::Secrets ANDROID_KEYSTORE absents : APK signé avec une clé temporaire"
             KS=/tmp/tmp.jks; PASS=temporaire-$RANDOM$RANDOM
+            echo "TEMP_KEY=1" >> "$GITHUB_ENV"
             keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias tmp -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Coffre-fort temporaire" -noprompt
           fi
           IN=$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -1)
@@ -156,7 +155,8 @@ jobs:
           "$BT/apksigner" verify out/Coffre-fort.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: coffre-fort-android
+          # Un APK signé avec une clé temporaire n'est pas publié dans la Release.
+          name: ${{ env.TEMP_KEY == '1' && 'temporaire-android' || '***' }}
           path: out/Coffre-fort.apk
 
   extension:
@@ -185,7 +185,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: coffre-fort-*
           merge-multiple: true
+      - name: Empreintes SHA-256
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.v.outputs.tag }}
@@ -200,3 +203,4 @@ jobs:
             - **Coffre-fort.apk** : Android
             - **coffre-fort-extension.zip** : extension navigateur (voir le README)
             - **latest.json** : utilisé par la mise à jour automatique
+            - **SHA256SUMS.txt** : empreintes pour vérifier les fichiers téléchargés
