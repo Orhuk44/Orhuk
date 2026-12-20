@@ -165,6 +165,30 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => store.remove([key(tabId), fkey(tabId)]));
 
+// Suggestions intégrées du navigateur (mots de passe, adresses, cartes) :
+// coupées tant que l'option est active, pour que seul le menu Coffre-fort
+// s'affiche sous les champs. Rétablies si l'option est décochée.
+const BROWSER_SUGGESTIONS = ["passwordSavingEnabled", "autofillAddressEnabled", "autofillCreditCardEnabled"];
+async function applyBrowserSuggestions() {
+  const svc = chrome.privacy?.services;
+  if (!svc) return;
+  const { replaceBrowser = true } = await chrome.storage.local.get("replaceBrowser");
+  for (const k of BROWSER_SUGGESTIONS) {
+    if (!svc[k]) continue;
+    try {
+      if (replaceBrowser) await svc[k].set({ value: false });
+      else await svc[k].clear({});
+    } catch (e) {
+      console.warn("Coffre-fort :", k, e?.message || e);
+    }
+  }
+}
+chrome.runtime.onInstalled.addListener(applyBrowserSuggestions);
+chrome.runtime.onStartup.addListener(applyBrowserSuggestions);
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area === "local" && "replaceBrowser" in c) applyBrowserSuggestions();
+});
+
 // Clic droit dans un champ : « Générer un mot de passe ».
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({ id: "generate", title: "Coffre-fort : générer un mot de passe", contexts: ["editable"] });
