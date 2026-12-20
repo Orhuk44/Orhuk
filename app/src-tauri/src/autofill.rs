@@ -326,6 +326,66 @@ pub fn autofill_settings() -> Result<(), String> {
     Err("Disponible seulement sur Android".into())
 }
 
+/// Appelle une méthode statique `(Context, String…) -> String` de `BrowserAutofill.kt`.
+#[cfg(target_os = "android")]
+fn browser_call(method: &str, pkg: Option<&str>) -> Result<String, String> {
+    with_android(|env, activity| {
+        // Les classes de l'app ne sont visibles que par le class loader de l'activité.
+        let loader = env.call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+        let name = env.new_string("fr.orhuk.coffrefort.BrowserAutofill")?;
+        let cls = env
+            .call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&name).into()])?
+            .l()?;
+        let cls = jni::objects::JClass::from(cls);
+        let r = match pkg {
+            Some(p) => {
+                let p = env.new_string(p)?;
+                env.call_static_method(
+                    &cls,
+                    method,
+                    "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                    &[activity.into(), (&p).into()],
+                )?
+            }
+            None => env.call_static_method(&cls, method, "(Landroid/content/Context;)Ljava/lang/String;", &[activity.into()])?,
+        }
+        .l()?;
+        let r: String = env.get_string(&jni::objects::JString::from(r))?.into();
+        Ok(r)
+    })
+}
+
+/// Navigateurs installés et état de leur option « Remplir avec un autre service »
+/// (`state` : on, off ou unknown).
+#[tauri::command]
+pub fn autofill_browsers() -> Value {
+    #[cfg(target_os = "android")]
+    {
+        return browser_call("status", None)
+            .ok()
+            .and_then(|r| serde_json::from_str(&r).ok())
+            .unwrap_or_else(|| json!([]));
+    }
+    #[allow(unreachable_code)]
+    json!([])
+}
+
+/// Ouvre l'écran de saisie automatique d'un navigateur (ou le navigateur s'il n'a pas de raccourci).
+/// Renvoie "ok" ou "app".
+#[tauri::command]
+pub fn autofill_browser_open(package: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        let r = browser_call("open", Some(&package))?;
+        return if r == "ok" || r == "app" { Ok(r) } else { Err(r) };
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = package;
+        Err("Disponible seulement sur Android".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

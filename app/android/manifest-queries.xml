@@ -1,0 +1,17 @@
+<!-- Android 11+ : voir les navigateurs, lire leur réglage de saisie automatique et ouvrir leur écran de réglage (2.1.1) -->
+    <queries>
+        <package android:name="com.brave.browser" />
+        <package android:name="com.brave.browser_beta" />
+        <package android:name="com.android.chrome" />
+        <package android:name="com.chrome.beta" />
+        <package android:name="com.microsoft.emmx" />
+        <package android:name="com.vivaldi.browser" />
+        <package android:name="com.opera.browser" />
+        <package android:name="com.sec.android.app.sbrowser" />
+        <package android:name="com.kiwibrowser.browser" />
+        <package android:name="com.duckduckgo.mobile.android" />
+        <intent>
+            <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+        </intent>
+    </queries>
+    
