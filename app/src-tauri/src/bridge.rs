@@ -35,9 +35,18 @@ fn ct_eq(a: &str, b: &str) -> bool {
 
 pub fn start(state: AppState, app: tauri::AppHandle) {
     std::thread::spawn(move || {
-        let server = match tiny_http::Server::http(("127.0.0.1", PORT)) {
-            Ok(s) => s,
-            Err(_) => return, // port occupé : extension indisponible
+        // Après une mise à jour, l'ancienne version peut tenir le port quelques
+        // instants : on réessaie pendant une dizaine de secondes.
+        let mut tries = 0;
+        let server = loop {
+            match tiny_http::Server::http(("127.0.0.1", PORT)) {
+                Ok(s) => break s,
+                Err(_) if tries < 20 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+                Err(_) => return, // port occupé : extension indisponible
+            }
         };
         for mut req in server.incoming_requests() {
             let (code, body) = handle(&state.0, &mut req);

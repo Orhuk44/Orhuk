@@ -53,9 +53,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Rassembler les fichiers
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item target/release/coffre-fort.exe out/Coffre-fort-portable.exe
+          if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+            # Signature de l'exe portable : il se met à jour tout seul (autoupdate.rs).
+            Push-Location app
+            npx tauri signer sign ../out/Coffre-fort-portable.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Pop-Location
+          }
           Copy-Item target/release/bundle/nsis/*.exe out/
           Copy-Item target/release/bundle/msi/*.msi out/
           $sig = Get-ChildItem target/release/bundle/nsis/*.exe.sig -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -155,11 +165,22 @@ jobs:
           "$BT/zipalign" -f -p 4 "$IN" /tmp/aligned.apk
           "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --out out/Coffre-fort.apk /tmp/aligned.apk
           "$BT/apksigner" verify out/Coffre-fort.apk
+      - name: Signer pour la mise à jour intégrée
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri signer sign ../out/Coffre-fort.apk
+          else
+            echo "::warning::Secret TAURI_SIGNING_PRIVATE_KEY absent : pas de mise à jour intégrée sur Android"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           # Un APK signé avec une clé temporaire n'est pas publié dans la Release.
           name: ${{ env.TEMP_KEY == '1' && 'temporaire-android' || 'coffre-fort-android' }}
-          path: out/Coffre-fort.apk
+          path: out/Coffre-fort.apk*
 
   extension:
     name: Extension navigateur
@@ -204,5 +225,5 @@ jobs:
             - **Coffre-fort_*_x64-setup.exe** ou **.msi** : installeurs Windows
             - **Coffre-fort.apk** : Android
             - **coffre-fort-extension.zip** : extension navigateur (voir le README)
-            - **latest.json** : utilisé par la mise à jour automatique
+            - **latest.json** et les fichiers **.sig** : utilisés par la mise à jour automatique
             - **SHA256SUMS.txt** : empreintes pour vérifier les fichiers téléchargés

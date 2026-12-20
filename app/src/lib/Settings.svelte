@@ -7,7 +7,8 @@
   import EmergencyKit from "./EmergencyKit.svelte";
   import RecoveryKit from "./RecoveryKit.svelte";
   import { getVersion } from "@tauri-apps/api/app";
-  import { checkForUpdate } from "./updates.js";
+  import { checkForUpdate, pending, applyUpdate, autoEnabled, setAutoEnabled } from "./updates.svelte.js";
+  let majAuto = $state(autoEnabled());
   import { getAppearance, setAppearance, THEMES, ACCENTS, SIZES } from "./appearance.js";
   let updating = $state("");
   async function updateNow() {
@@ -504,9 +505,14 @@
   {/if}
   <section class="card">
     <h3>À propos</h3>
-    <p class="muted">Coffre-fort version <b>{version}</b>. L'app vérifie les nouvelles versions une fois par jour. Sur la version installée de Windows, la mise à jour s'installe toute seule ; sur Android et avec l'exe portable, la page de téléchargement s'ouvre. Ton coffre est conservé.</p>
-    <div class="row wrap">
-      <button class="primary" disabled={!!updating} onclick={updateNow}>{updating || "Rechercher une mise à jour"}</button>
+    <p class="muted">Coffre-fort version <b>{version}</b>. L'app cherche les nouvelles versions au démarrage puis toutes les 6 heures, les télécharge et vérifie leur signature toute seule. Sur Windows (installé ou portable), la nouvelle version est utilisée au prochain démarrage ; sur Android, il suffit d'appuyer sur « Installer ». Ton coffre est conservé.</p>
+    <label class="check"><input type="checkbox" bind:checked={majAuto} onchange={() => setAutoEnabled(majAuto)} /> Télécharger et préparer les mises à jour automatiquement</label>
+    <div class="row wrap" style="margin-top:12px">
+      {#if pending.version}
+        <button class="primary" disabled={!!pending.busy} onclick={applyUpdate}>{pending.busy || (pending.mode === "android" ? `Installer la version ${pending.version}` : `Redémarrer sur la version ${pending.version}`)}</button>
+      {:else}
+        <button class="primary" disabled={!!updating} onclick={updateNow}>{updating || "Rechercher une mise à jour"}</button>
+      {/if}
       <button onclick={() => call("open_releases")}>Page des versions</button>
     </div>
   </section>

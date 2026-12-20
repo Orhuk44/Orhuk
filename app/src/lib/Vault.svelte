@@ -10,7 +10,7 @@
   import Settings from "./Settings.svelte";
   import { KINDS, avatarColor, initial } from "./kinds.js";
   import VaultSwitcher from "./VaultSwitcher.svelte";
-  import { dailyUpdateCheck } from "./updates.js";
+  import { dailyUpdateCheck } from "./updates.svelte.js";
   import { SvelteSet } from "svelte/reactivity";
   import Palette from "./Palette.svelte";
   import Welcome from "./Welcome.svelte";

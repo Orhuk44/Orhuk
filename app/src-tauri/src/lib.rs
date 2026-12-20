@@ -1,6 +1,7 @@
 //! Application Coffre-fort (Windows et Android).
 
 mod autofill;
+mod autoupdate;
 mod autotype;
 mod commands;
 mod winsys;
@@ -37,6 +38,8 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init()).plugin(tauri_plugin_biometric::init());
     builder
         .setup(|app| {
+            #[cfg(windows)]
+            autoupdate::cleanup_old_exe();
             let dir = data_dir(app)?;
             std::fs::create_dir_all(&dir)?;
             let state = AppState::shared(dir);
@@ -77,7 +80,9 @@ pub fn run() {
             share::share_entry,
             commands::open_releases,
             commands::import_kdbx,
-            commands::update_info,
+            autoupdate::update_info,
+            autoupdate::download_update,
+            autoupdate::apply_update,
             backup::backup_get,
             backup::backup_set,
             backup::backup_now,

@@ -226,7 +226,7 @@ pub struct AutofillStatus {
 }
 
 #[cfg(target_os = "android")]
-fn with_android<T>(
+pub(crate) fn with_android<T>(
     f: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject) -> jni::errors::Result<T>,
 ) -> Result<T, String> {
     let ctx = ndk_context::android_context();

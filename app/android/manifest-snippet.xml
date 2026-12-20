@@ -43,3 +43,11 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Mise à jour intégrée : l'installeur d'Android lit l'APK téléchargé (2.1) -->
+        <provider
+            android:name=".CoffreFileProvider"
+            android:authorities="${applicationId}.maj"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/coffre_maj_paths" />
+        </provider>
