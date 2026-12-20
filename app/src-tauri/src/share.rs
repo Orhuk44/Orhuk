@@ -52,9 +52,8 @@ fn row(rows: &mut Vec<Row>, label: &str, value: &str, secret: bool) {
     }
 }
 
-#[tauri::command]
-pub fn share_entry(app: tauri::AppHandle, state: State<AppState>, id: Uuid, options: ShareOptions, path: String) -> Result<ShareResult, String> {
-    let payload = state.0.with_vault(|v| {
+fn build_payload(state: &State<AppState>, id: Uuid, options: &ShareOptions) -> Result<Payload, String> {
+    state.0.with_vault(|v| {
         let x = v.data.get(id).ok_or_else(|| "Entrée introuvable".to_string())?;
         let mut rows = Vec::new();
         match x.kind {
@@ -105,7 +104,12 @@ pub fn share_entry(app: tauri::AppHandle, state: State<AppState>, id: Uuid, opti
             0
         };
         Ok(Payload { title: x.title.clone(), rows, expires })
-    })?;
+    })
+}
+
+#[tauri::command]
+pub fn share_entry(app: tauri::AppHandle, state: State<AppState>, id: Uuid, options: ShareOptions, path: String) -> Result<ShareResult, String> {
+    let payload = build_payload(&state, id, &options)?;
 
     let passphrase = generator::passphrase(&PassphraseOptions { words: 5, separator: "-".into(), capitalize: false, add_number: true })
         .map_err(|e| e.to_string())?;
@@ -115,6 +119,68 @@ pub fn share_entry(app: tauri::AppHandle, state: State<AppState>, id: Uuid, opti
     let html = html?;
     crate::files::write_out(&app, &path, html.as_bytes())?;
     Ok(ShareResult { passphrase })
+}
+
+/// Adresse de la page de lecture (GitHub Pages du dépôt de l'app). Le contenu
+/// chiffré et la clé sont dans le fragment (#…), que le navigateur n'envoie
+/// jamais au serveur.
+pub const LINK_BASE: &str = "https://orhuk44.github.io/Orhuk/partage/";
+const LINK_MAX: usize = 7000;
+
+#[derive(Serialize)]
+pub struct LinkResult {
+    pub url: String,
+    pub passphrase: Option<String>,
+}
+
+/// Lien de partage : AES-256-GCM avec une clé aléatoire placée dans le lien,
+/// renforcée en option par une phrase secrète à transmettre à part.
+#[tauri::command]
+pub fn share_link(state: State<AppState>, id: Uuid, options: ShareOptions, with_passphrase: bool) -> Result<LinkResult, String> {
+    let payload = build_payload(&state, id, &options)?;
+    let mut plain = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+    let passphrase = if with_passphrase {
+        Some(
+            generator::passphrase(&PassphraseOptions { words: 4, separator: "-".into(), capitalize: false, add_number: true })
+                .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
+    let frag = seal_link(&plain, passphrase.as_deref(), ITERATIONS);
+    plain.zeroize();
+    let frag = frag?;
+    let url = format!("{LINK_BASE}#{frag}");
+    if url.len() > LINK_MAX {
+        return Err("Trop de contenu pour un lien (notes trop longues ?) : décoche les notes ou utilise le fichier chiffré".into());
+    }
+    Ok(LinkResult { url, passphrase })
+}
+
+/// `v1.<iv>.<chiffré>.<clé>[.<sel>]` en base64url. Avec une phrase secrète, la clé
+/// réelle est SHA-256(clé du lien ‖ PBKDF2-SHA256(phrase, sel)).
+fn seal_link(plain: &[u8], passphrase: Option<&str>, iterations: u32) -> Result<String, String> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64U;
+    use sha2::{Digest, Sha256};
+    let link_key = random_bytes::<32>();
+    let iv = random_bytes::<12>();
+    let mut key = link_key;
+    let mut salt_part = String::new();
+    if let Some(p) = passphrase {
+        let salt = random_bytes::<16>();
+        let mut pk = [0u8; 32];
+        pbkdf2::pbkdf2_hmac::<sha2::Sha256>(p.as_bytes(), &salt, iterations, &mut pk);
+        let mut h = Sha256::new();
+        h.update(link_key);
+        h.update(pk);
+        key.copy_from_slice(&h.finalize());
+        pk.zeroize();
+        salt_part = format!(".{}", B64U.encode(salt));
+    }
+    let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
+    key.zeroize();
+    let ct = cipher.encrypt(Nonce::from_slice(&iv), plain).map_err(|_| "Chiffrement impossible".to_string())?;
+    Ok(format!("v1.{}.{}.{}{}", B64U.encode(iv), B64U.encode(ct), B64U.encode(link_key), salt_part))
 }
 
 fn seal_html(plain: &[u8], passphrase: &str, iterations: u32) -> Result<String, String> {
@@ -134,6 +200,19 @@ fn seal_html(plain: &[u8], passphrase: &str, iterations: u32) -> Result<String, 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn link_format() {
+        let f = super::seal_link(b"{}", None, 1000).unwrap();
+        assert_eq!(f.split('.').count(), 4);
+        let h = super::seal_link(b"{}", Some("a-b"), 1000).unwrap();
+        assert_eq!(h.split('.').count(), 5);
+        if let Ok(p) = std::env::var("LINK_OUT") {
+            let f = super::seal_link(br#"{"title":"Sans phrase","rows":[{"label":"Identifiant","value":"moi","secret":false}],"expires":0}"#, None, 1000).unwrap();
+            let g = super::seal_link(br#"{"title":"Test","rows":[{"label":"Mot de passe","value":"s3cr3t","secret":true}],"expires":0}"#, Some("chat-lune-7"), super::ITERATIONS).unwrap();
+            std::fs::write(p, format!("{f}\n{g}")).unwrap();
+        }
+    }
+
     #[test]
     fn writes_html() {
         let html = super::seal_html(br#"{"title":"Test <b>","rows":[{"label":"Mot de passe","value":"s3cr3t","secret":true}],"expires":0}"#, "abc-def", 1000).unwrap();

@@ -88,6 +88,7 @@ pub fn run() {
             commands::check_email_breaches,
             commands::set_hibp_key,
             share::share_entry,
+            share::share_link,
             commands::open_releases,
             commands::import_kdbx,
             autoupdate::update_info,
