@@ -19,3 +19,6 @@
 
 # Mise à jour intégrée : appelée par JNI depuis autoupdate.rs.
 -keep class fr.orhuk.coffrefort.UpdateInstaller { *; }
+
+# Réglage « autre service » des navigateurs : appelé par JNI depuis autofill.rs.
+-keep class fr.orhuk.coffrefort.BrowserAutofill { *; }

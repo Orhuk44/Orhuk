@@ -187,7 +187,14 @@ const EN = {
 "✅ Un service de saisie automatique est actif. S'il ne s'agit pas de Coffre-fort, choisis-le ci-dessous.": "✅ An autofill service is active. If it isn't Coffre-fort, choose it below.",
 "Changer de service": "Change service",
 "Activer le remplissage automatique": "Enable autofill",
-"Dans Chrome : Paramètres › Saisie automatique › « Utiliser un autre service » pour qu'il passe par Coffre-fort.": "In Chrome: Settings › Autofill › \"Use another service\" so it goes through Coffre-fort.",
+"✅ Étape 1 : Coffre-fort est le service de saisie automatique du téléphone.": "✅ Step 1: Coffre-fort is the phone's autofill service.",
+"⚠️ Étape 1 : choisis Coffre-fort comme service de saisie automatique.": "⚠️ Step 1: choose Coffre-fort as the autofill service.",
+"Étape 2 : Brave, Chrome et les autres navigateurs du même type ne remplissent les sites que si tu choisis « Remplir avec un autre service » dans leurs paramètres (Saisie automatique), puis que tu les redémarres.": "Step 2: Brave, Chrome and similar browsers only fill websites if you choose \"Autofill using another service\" in their settings (Autofill), then restart them.",
+"réglé": "set up",
+"pas encore réglé": "not set up yet",
+"Régler": "Set up",
+"Firefox remplit directement, sans réglage.": "Firefox fills directly, no setup needed.",
+"Dans Chrome ou Brave : Paramètres › Saisie automatique › « Remplir avec un autre service », puis redémarre le navigateur.": "In Chrome or Brave: Settings › Autofill › \"Autofill using another service\", then restart the browser.",
 "Kit d'urgence et déverrouillage rapide": "Emergency kit and quick unlock",
 "Accès d'urgence par des proches": "Emergency access for trusted people",
 "Découpe une clé d'accès en plusieurs parts, une par personne de confiance. Seules, elles ne servent à rien ; ensemble (par exemple 2 sur 3), elles ouvrent le coffre si tu ne le peux plus. Aucun serveur : tout est sur papier.": "Splits an access key into several shares, one per trusted person. Alone they are useless; together (for example 2 out of 3) they open the vault if you no longer can. No server: everything is on paper.",
@@ -592,6 +599,7 @@ const PATTERNS = [
   [/^il faut (\d+) parts, (\d+) saisie\(s\)$/, "$1 shares are needed, $2 entered"],
   [/^le site (.+) ne peut pas utiliser une clé de (.+)$/, "the site $1 cannot use a passkey from $2"],
   [/^Score : (.*)$/, "Score: $1"],
+  [/^Dans (.+) : Paramètres › Saisie automatique › « Remplir avec un autre service », puis redémarre (.+)\.$/, "In $1: Settings › Autofill › \"Autofill using another service\", then restart $2."],
 ];
 PATTERNS.unshift(...PATTERNS_UX);
 
