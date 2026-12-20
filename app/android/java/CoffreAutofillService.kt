@@ -137,8 +137,10 @@ class CoffreAutofillService : AutofillService() {
         fun mutableFlag(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
 
         fun presentation(ctx: Context, text: String): RemoteViews {
-            val v = RemoteViews(ctx.packageName, android.R.layout.simple_list_item_1)
-            v.setTextViewText(android.R.id.text1, text)
+            // Mise en page à couleurs fixes : simple_list_item_1 prenait la couleur de texte
+            // du thème de l'app (blanc) sur la liste claire de Brave/Chrome.
+            val v = RemoteViews(ctx.packageName, R.layout.coffre_autofill_item)
+            v.setTextViewText(R.id.coffre_autofill_text, text)
             return v
         }
 
