@@ -789,7 +789,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "coffre-fort"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -5184,8 +5184,6 @@ dependencies = [
 [[package]]
 name = "tauri-plugin-barcode-scanner"
 version = "2.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b57ad7e6ed3e8927205dade785400d9829b8208f59cfe24324fcb324f61482b2"
 dependencies = [
  "log",
  "serde",
@@ -5934,7 +5932,7 @@ dependencies = [
 
 [[package]]
 name = "vault-core"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "argon2",
  "base64 0.22.1",
