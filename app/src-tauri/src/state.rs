@@ -115,6 +115,14 @@ impl Inner {
         }
     }
 
+    /// Clés de sécurité FIDO2 (YubiKey…) qui déverrouillent ce coffre sur cet appareil.
+    pub fn seckey_path(&self) -> PathBuf {
+        match self.current_id().as_str() {
+            "principal" => self.dir.join("cles-securite.json"),
+            id => self.dir.join("coffres").join(format!("{id}.cles-securite.json")),
+        }
+    }
+
     /// Déverrouillage par Windows Hello ou empreinte (propre à l'appareil).
     pub fn bio_path(&self) -> PathBuf {
         match self.current_id().as_str() {

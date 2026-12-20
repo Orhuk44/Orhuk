@@ -20,6 +20,7 @@ mod diag;
 mod files;
 mod travel;
 mod identity;
+mod securitykey;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -97,6 +98,10 @@ pub fn run() {
             backup::backup_now,
             sync::restore_file,
             autofill::autofill_status,
+            securitykey::seckey_status,
+            securitykey::seckey_add,
+            securitykey::seckey_remove,
+            securitykey::unlock_seckey,
             autofill::passkey_provider_settings,
             autofill::autofill_settings,
             biometric::bio_status,

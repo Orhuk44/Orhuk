@@ -45,6 +45,19 @@
       if (!ok) notify("Les clés d'accès dans les apps demandent Android 14 ou plus récent", "error");
     } catch (e) { notify(e, "error"); }
   }
+  let seckey = $state(null);
+  let seckeyName = $state("");
+  let seckeyBusy = $state(false);
+  call("seckey_status").then((k) => (seckey = k)).catch(() => {});
+  async function addSeckey() {
+    seckeyBusy = true;
+    try { await call("seckey_add", { name: seckeyName }); seckeyName = ""; seckey = await call("seckey_status"); notify("Clé de sécurité enregistrée"); }
+    catch (e) { notify(e, "error"); } finally { seckeyBusy = false; }
+  }
+  async function removeSeckey(k) {
+    if (!(await ask(`Retirer « ${k.name} » ? Elle ne pourra plus déverrouiller ce coffre.`, { title: "Clé de sécurité", kind: "warning", okLabel: "Retirer", cancelLabel: "Annuler" }))) return;
+    try { await call("seckey_remove", { id: k.id }); seckey = await call("seckey_status"); } catch (e) { notify(e, "error"); }
+  }
   let bio = $state(null);
   call("bio_status").then((b) => (bio = b)).catch(() => {});
   let backup = $state(null);
@@ -512,6 +525,18 @@
         {:else}
           <button onclick={async () => { try { await call("bio_enable"); bio = await call("bio_status"); notify("Activé"); } catch (e) { notify(e, "error"); } }}>Activer {bio.label}</button>
         {/if}
+      {/if}
+      {#if seckey?.available || seckey?.keys?.length}
+        <h3 style="margin-top:20px">Clé de sécurité FIDO2 (YubiKey…, ce PC seulement)</h3>
+        <p class="muted">Déverrouille en branchant ta clé et en tapant son code PIN. Il faut une clé FIDO2 qui gère « hmac-secret » (YubiKey 5, Security Key NFC, SoloKey 2, Token2…). Enregistre de préférence une deuxième clé de secours. Le mot de passe maître marche toujours.</p>
+        {#each seckey.keys as k (k.id)}
+          <div class="row" style="justify-content:space-between;margin:6px 0"><span>🔑 {k.name} <span class="muted">· {new Date(k.created).toLocaleDateString(loc())}</span></span>
+            <button class="danger" onclick={() => removeSeckey(k)}>Retirer</button></div>
+        {/each}
+        <div class="row wrap">
+          <input placeholder="Nom de la clé (ex. YubiKey bleue)" bind:value={seckeyName} style="flex:1;min-width:180px" />
+          <button disabled={seckeyBusy} onclick={addSeckey}>{seckeyBusy ? "Touche ta clé (2 fois)…" : "Ajouter une clé"}</button>
+        </div>
       {/if}
       <h3 style="margin-top:20px">Code PIN (cet appareil seulement)</h3>
       <p class="muted">Déverrouille plus vite avec un code PIN. Après 3 erreurs, le mot de passe maître est exigé.</p>

@@ -29,6 +29,10 @@
     const un = listen("unlock-request", () => { if (bio?.enabled && bio.available && !busy) unlockBio(); });
     return () => un.then((f) => f());
   });
+  // Clé de sécurité FIDO2 (YubiKey) enregistrée sur ce PC.
+  let seckey = $state(null);
+  onMount(() => { call("seckey_status").then((k) => (seckey = k)).catch(() => {}); });
+  const unlockKey = () => run(() => call("unlock_seckey"));
   const submitPw = (e) => { e.preventDefault(); run(() => call("unlock", { password: pw, totpCode: status.totp_required ? code : null })); };
   const submitPin = (e) => { e.preventDefault(); run(async () => { try { await call("unlock_pin", { pin }); } finally { pin = ""; } }); };
   const submitRec = (e) => {
@@ -49,6 +53,13 @@
       <button class="primary bio" disabled={busy} onclick={unlockBio}>
         <span class="bioicon" aria-hidden="true">{bio.label === "Windows Hello" ? "🙂" : "🫆"}</span>
         Déverrouiller avec {bio.label}
+      </button>
+      <div class="or muted"><span>ou</span></div>
+    {/if}
+    {#if seckey?.available && seckey.keys.length}
+      <button class="bio" disabled={busy} onclick={unlockKey}>
+        <span class="bioicon" aria-hidden="true">🔑</span>
+        Déverrouiller avec ma clé de sécurité
       </button>
       <div class="or muted"><span>ou</span></div>
     {/if}

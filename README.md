@@ -5,7 +5,7 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 ## Fonctions
 - Coffre chiffré localement : **Argon2id** (64 Mio, 3 passes) + **XChaCha20-Poly1305**.
 - Mot de passe maître + **2FA** (code TOTP de Google Authenticator, Aegis…) au déverrouillage.
-- **Kit d'urgence** imprimable (clé de récupération), **accès d'urgence par des proches** (parts du secret, par ex. 2 sur 3), **code PIN**, **Windows Hello** sur PC et **empreinte** sur Android.
+- **Kit d'urgence** imprimable (clé de récupération), **accès d'urgence par des proches** (parts du secret, par ex. 2 sur 3), **code PIN**, **Windows Hello** ou **clé de sécurité FIDO2** (YubiKey…) sur PC et **empreinte** sur Android.
 - **Passkeys** (clés d'accès) dans le navigateur via l'extension, synchronisées avec le coffre.
 - **Coffre partagé** : un coffre dédié synchronisé sur un dépôt GitHub commun (voir Réglages › Synchronisation).
 - **Plusieurs coffres** (perso, travail…), chacun avec son mot de passe et sa synchro.
