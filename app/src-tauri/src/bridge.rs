@@ -29,7 +29,7 @@ pub fn new_token(s: &Inner) -> Result<String, String> {
     Ok(t)
 }
 
-fn ct_eq(a: &str, b: &str) -> bool {
+pub fn ct_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -49,12 +49,30 @@ pub fn start(state: AppState, app: tauri::AppHandle) {
             }
         };
         for mut req in server.incoming_requests() {
-            let (code, body) = handle(&state.0, &mut req);
+            if req.url().starts_with("/cli/") {
+                crate::cli::handle(&state, &app, req);
+                continue;
+            }
+            let (code, mut body) = handle(&state.0, &mut req);
+            if req.url() == "/copy-totp" && code == 200 {
+                let totp = body["totp"].as_str().unwrap_or_default().to_string();
+                body = match crate::commands::copy_and_clear(&app, &state, totp) {
+                    Ok(secs) => json!({"ok": true, "secs": secs}),
+                    Err(e) => json!({"error": e}),
+                };
+            }
             let changed = (req.url() == "/save" && matches!(body["status"].as_str(), Some("created" | "updated")))
                 || (req.url() == "/passkey/create" && body["credentialId"].is_string());
             if changed {
                 use tauri::Emitter;
                 let _ = app.emit("vault-changed", ());
+            }
+            // L'extension a trouvé le coffre verrouillé : on montre la fenêtre
+            // de déverrouillage (Windows Hello se lance tout seul s'il est activé).
+            if req.url() == "/show" && code == 200 {
+                use tauri::Emitter;
+                crate::show_main(&app);
+                let _ = app.emit("unlock-request", ());
             }
             let resp = tiny_http::Response::from_string(body.to_string())
                 .with_status_code(code)
@@ -90,11 +108,54 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
     let body: Value = serde_json::from_str(&raw).unwrap_or(json!({}));
     let path = req.url().to_string();
 
+    // Formulaire dans un cadre (iFrame) : seulement s'il appartient au même site
+    // que la page (ex. connexion.banque.fr dans banque.fr), jamais un tiers.
+    if let Some(frame) = body["frame"].as_str() {
+        use vault_core::model::{host_of, registrable};
+        let site = |u: Option<&str>| u.and_then(host_of).and_then(|h| registrable(&h).or(Some(h)));
+        if site(Some(frame)) != site(body["url"].as_str()) {
+            return (403, json!({"error": "cadre d'un autre site"}));
+        }
+    }
+
+    if path == "/show" {
+        return (200, json!({"ok": true}));
+    }
+    // Alias e-mail pour une inscription (SimpleLogin ou addy.io).
+    if path == "/alias" {
+        let cfg = match crate::identity::alias_config(s) {
+            Ok(c) => c,
+            Err(e) => return (400, json!({"error": e})),
+        };
+        let site = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+        return match tauri::async_runtime::block_on(crate::identity::create_alias(cfg, site)) {
+            Ok(a) => (200, json!({"alias": a})),
+            Err(e) => (400, json!({"error": e})),
+        };
+    }
+    if path == "/alias-status" {
+        return (200, json!({"configured": crate::identity::alias_config(s).is_ok()}));
+    }
     if path == "/save" {
         return save_login(s, &body);
     }
     if let Some(op) = path.strip_prefix("/passkey/") {
         return passkey(s, op, &body);
+    }
+    if path == "/generate" && (body["rules"].is_string() || body["maxlength"].is_u64() || body["minlength"].is_u64()) {
+        // Règles du site (attribut passwordrules, liste publique, limites du champ).
+        let rules = vault_core::generator::SiteRules::parse(body["rules"].as_str().unwrap_or(""))
+            .with_field_limits(body["minlength"].as_u64().map(|n| n as usize), body["maxlength"].as_u64().map(|n| n as usize));
+        return match rules.generate(body["length"].as_u64().unwrap_or(20) as usize) {
+            Ok(p) => {
+                if body["remember"].as_bool() == Some(true) {
+                    let site = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+                    crate::commands::remember_generated(s, &p, &site);
+                }
+                (200, json!({"password": p, "rules": true}))
+            }
+            Err(e) => (400, json!({"error": e.to_string()})),
+        };
     }
     if path == "/generate" {
         let length = body["length"].as_u64().unwrap_or(20).clamp(8, 64) as usize;
@@ -107,7 +168,14 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
             avoid_ambiguous: true,
         };
         return match vault_core::generator::generate(&opts) {
-            Ok(p) => (200, json!({"password": p})),
+            Ok(p) => {
+                // Retenu (30 jours) quand il est réellement inséré dans une page.
+                if body["remember"].as_bool() == Some(true) {
+                    let site = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+                    crate::commands::remember_generated(s, &p, &site);
+                }
+                (200, json!({"password": p}))
+            }
             Err(e) => (500, json!({"error": e.to_string()})),
         };
     }
@@ -123,18 +191,23 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
         "/status" => (200, json!({"locked": false})),
         "/logins" => {
             let host = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
-            let list: Vec<Value> = matches(&host)
+            // Les comptes avec une clé d'accès (passkey) d'abord.
+            let mut found = matches(&host);
+            found.sort_by_key(|e| e.passkeys.is_empty());
+            let list: Vec<Value> = found
                 .into_iter()
-                .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "has_totp": e.totp.is_some()}))
+                .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "has_totp": e.totp.is_some(), "has_passkey": !e.passkeys.is_empty()}))
                 .collect();
-            (200, json!({"locked": false, "host": host, "logins": list}))
+            // Aucun compte ici, mais le site ressemble à un site du coffre : hameçonnage probable.
+            let lookalike = if list.is_empty() { v.data.lookalike(&host) } else { None };
+            (200, json!({"locked": false, "host": host, "logins": list, "lookalike": lookalike, "alias": v.data.settings.alias.is_some()}))
         }
         // Recherche dans tout le coffre (fenêtre de l'extension uniquement).
         "/search" => {
             let q = body["query"].as_str().unwrap_or("").trim().to_string();
             let list: Vec<Value> = v
                 .data
-                .active()
+                .fillable()
                 .filter(|e| e.kind == vault_core::model::EntryKind::Login && !q.is_empty() && e.matches(&q))
                 .take(30)
                 .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "url": e.urls.first(), "has_totp": e.totp.is_some()}))
@@ -173,10 +246,19 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
                 None => (404, json!({"error": "entrée introuvable pour ce site"})),
             }
         }
+        // Code 2FA du compte rempli : copié par l'app (effacé du presse-papier ensuite).
+        "/copy-totp" => {
+            let id = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
+            let host = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+            match id.and_then(|id| matches(&host).into_iter().find(|e| e.id == id)).and_then(|e| e.totp.as_deref().and_then(|t| totp::code_at(t, now_ms() / 1000).ok())) {
+                Some(c) => (200, json!({"totp": c.code})),
+                None => (404, json!({"error": "pas de code 2FA pour ce compte"})),
+            }
+        }
         "/cards" => {
             let list: Vec<Value> = v
                 .data
-                .active()
+                .fillable()
                 .filter(|e| e.kind == vault_core::model::EntryKind::Card)
                 .map(|e| {
                     let digits: String = e.password.chars().filter(|c| c.is_ascii_digit()).collect();
@@ -217,7 +299,7 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
         "/identities" => {
             let list: Vec<Value> = v
                 .data
-                .active()
+                .fillable()
                 .filter(|e| e.identity.is_some())
                 .map(|e| {
                     let i = e.identity.as_ref().unwrap();
@@ -313,7 +395,7 @@ fn passkey(s: &Inner, op: &str, body: &Value) -> (u16, Value) {
         "list" => {
             let list: Vec<Value> = v
                 .data
-                .active()
+                .fillable()
                 .flat_map(|e| e.passkeys.iter().map(move |p| (e, p)))
                 .filter(|(_, p)| p.rp_id == rp_id && (ids.is_empty() || ids.contains(&p.credential_id)))
                 .map(|(e, p)| json!({"entryId": e.id, "title": e.title, "credentialId": p.credential_id, "userName": p.user_name, "displayName": p.user_display_name}))
@@ -340,30 +422,7 @@ fn passkey(s: &Inner, op: &str, body: &Value) -> (u16, Value) {
             };
             let pk = reg.passkey.clone();
             // Rattache la clé à l'identifiant existant du même compte, sinon nouvelle entrée.
-            let user_name = pk.user_name.clone();
-            let target = v
-                .data
-                .for_domain(&rp_id)
-                .into_iter()
-                .find(|e| e.kind == vault_core::model::EntryKind::Login && !user_name.is_empty() && e.username.eq_ignore_ascii_case(&user_name))
-                .map(|e| e.id);
-            let id = match target {
-                Some(id) => id,
-                None => {
-                    v.data
-                        .add(vault_core::EntryInput {
-                            title: if pk.rp_name.is_empty() { rp_id.clone() } else { pk.rp_name.clone() },
-                            username: user_name,
-                            urls: vec![format!("https://{rp_id}")],
-                            ..Default::default()
-                        })
-                        .id
-                }
-            };
-            if let Some(e) = v.data.entries.iter_mut().find(|e| e.id == id) {
-                e.passkeys.push(pk.clone());
-                e.modified = now_ms();
-            }
+            let id = v.data.attach_passkey(pk.clone());
             if let Err(e) = v.seal().map_err(|e| e.to_string()).and_then(|enc| s.write_file(&enc)) {
                 return (500, json!({"error": e}));
             }

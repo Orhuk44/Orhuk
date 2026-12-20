@@ -6,6 +6,7 @@
   import Strength from "./Strength.svelte";
   import EmergencyKit from "./EmergencyKit.svelte";
   import RecoveryKit from "./RecoveryKit.svelte";
+  import Sharing from "./Sharing.svelte";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdate, pending, applyUpdate, autoEnabled, setAutoEnabled } from "./updates.svelte.js";
   let majAuto = $state(autoEnabled());
@@ -42,6 +43,28 @@
   });
   async function openAutofill() {
     try { await call("autofill_settings"); } catch (e) { notify(e, "error"); }
+  }
+  async function openPasskeys() {
+    try {
+      const ok = await call("passkey_provider_settings");
+      if (!ok) notify("Les clés d'accès dans les apps demandent Android 14 ou plus récent", "error");
+    } catch (e) { notify(e, "error"); }
+  }
+  let cli = $state(null);
+  const refreshCli = () => call("cli_status").then((c) => (cli = c)).catch(() => {});
+  refreshCli();
+  let seckey = $state(null);
+  let seckeyName = $state("");
+  let seckeyBusy = $state(false);
+  call("seckey_status").then((k) => (seckey = k)).catch(() => {});
+  async function addSeckey() {
+    seckeyBusy = true;
+    try { await call("seckey_add", { name: seckeyName }); seckeyName = ""; seckey = await call("seckey_status"); notify("Clé de sécurité enregistrée"); }
+    catch (e) { notify(e, "error"); } finally { seckeyBusy = false; }
+  }
+  async function removeSeckey(k) {
+    if (!(await ask(`Retirer « ${k.name} » ? Elle ne pourra plus déverrouiller ce coffre.`, { title: "Clé de sécurité", kind: "warning", okLabel: "Retirer", cancelLabel: "Annuler" }))) return;
+    try { await call("seckey_remove", { id: k.id }); seckey = await call("seckey_status"); } catch (e) { notify(e, "error"); }
   }
   async function openBrowser(b) {
     try {
@@ -173,7 +196,7 @@
       const buf = new Uint8Array(await file.arrayBuffer());
       let bin = "";
       for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-      kdbx = { data: btoa(bin), password: "", busy: false };
+      kdbx = { data: btoa(bin), password: "", keyfile: null, keyfileName: "", busy: false };
       return;
     }
     try {
@@ -182,12 +205,78 @@
       onChanged();
     } catch (e) { notify(e, "error"); }
   }
-  let kdbx = $state(null); // { data, password, busy }
+  let kdbx = $state(null); // { data, password, keyfile, keyfileName, busy }
+  async function pickKeyfile(ev) {
+    const file = ev.currentTarget.files?.[0];
+    ev.currentTarget.value = "";
+    if (!file || !kdbx) return;
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    kdbx.keyfile = btoa(bin);
+    kdbx.keyfileName = file.name;
+  }
+  // Alias e-mail (SimpleLogin / addy.io).
+  let alias = $state({ provider: "simplelogin", domain: "", configured: false, key: "" });
+  onMount(async () => { try { const a = await call("alias_settings_get"); alias = { ...a, key: "" }; } catch {} });
+  async function saveAlias(e) {
+    e.preventDefault();
+    try {
+      await call("alias_settings_set", { provider: alias.provider, apiKey: alias.key, domain: alias.domain });
+      const a = await call("alias_settings_get"); alias = { ...a, key: "" };
+      notify(alias.configured ? "Service d'alias enregistré (clé chiffrée dans le coffre)" : "Alias e-mail désactivés");
+    } catch (err) { notify(err, "error"); }
+  }
+  async function testAlias() {
+    try { const a = await call("alias_create", { site: "test.coffre-fort" }); notify(`Alias de test créé : ${a}`); } catch (err) { notify(err, "error"); }
+  }
+  // Mode voyage.
+  let travel = $state(null), keepTravel = $state([]);
+  async function loadTravel() {
+    try { travel = await call("travel_status"); keepTravel = travel.vaults.filter((v) => !v.synced).map((v) => v.id); } catch {}
+  }
+  onMount(loadTravel);
+  async function startTravel() {
+    const hide = travel.vaults.filter((v) => v.id !== "principal" && !keepTravel.includes(v.id));
+    if (!hide.length) return notify("Décoche au moins un coffre à cacher", "error");
+    if (!(await ask(`Retirer de cet appareil : ${hide.map((v) => v.name).join(", ")} ? Ils seront récupérés depuis GitHub au retour (jeton et mot de passe demandés).`, { title: "Mode voyage", kind: "warning", okLabel: "Activer", cancelLabel: "Annuler" }))) return;
+    try { travel = await call("travel_enable", { keep: keepTravel }); notify("Mode voyage activé"); onChanged?.(); } catch (err) { notify(err, "error"); }
+  }
+  async function restoreTravel(h) {
+    try {
+      await call("travel_restore", { id: h.id });
+      localStorage.setItem("restaurer", JSON.stringify({ repo: h.repo, path: h.path }));
+      notify(`« ${h.name} » est de retour dans la liste : récupère-le depuis GitHub`);
+      location.reload();
+    } catch (err) { notify(err, "error"); }
+  }
+  // Raccourcis globaux personnalisables.
+  let keys = $state({ quick: "Ctrl+Shift+Space", autotype: "Ctrl+Alt+A" });
+  onMount(async () => {
+    try { const p = await call("prefs_get"); keys = { quick: p.quick_shortcut, autotype: p.autotype_shortcut }; } catch {}
+  });
+  async function saveKeys(e) {
+    e.preventDefault();
+    try {
+      const r = await call("shortcuts_set", { quick: keys.quick, autotype: keys.autotype });
+      keys = { quick: r.quick, autotype: r.autotype };
+      notify(r.busy.length ? `Enregistré, mais déjà utilisé par une autre application : ${r.busy.join(", ")}` : "Raccourcis enregistrés", r.busy.length ? "error" : "info");
+    } catch (err) { notify(err, "error"); }
+  }
+  // Saisie d'un raccourci : on appuie sur la combinaison voulue.
+  function captureKey(e, which) {
+    if (["Tab", "Escape"].includes(e.key)) return;
+    e.preventDefault();
+    if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+    const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+    const code = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code;
+    keys[which] = [...mods, code].join("+");
+  }
   async function importKdbx(e) {
     e.preventDefault();
     kdbx.busy = true;
     try {
-      const r = await call("import_kdbx", { dataBase64: kdbx.data, password: kdbx.password });
+      const r = await call("import_kdbx", { dataBase64: kdbx.data, password: kdbx.password, keyfileBase64: kdbx.keyfile });
       kdbx = null;
       notify(`${r.format} : ${r.imported} importé(s), ${r.skipped} ignoré(s)`);
       onChanged();
@@ -198,6 +287,12 @@
     if (!ok) return;
     const p = await save({ defaultPath: "coffre-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
     if (p) { await call("export_csv", { path: p }); notify("Export CSV créé : supprime-le après usage"); }
+  }
+  async function doExportCxf() {
+    const ok = await ask("Le fichier CXF (format standard d'échange, lisible par Bitwarden, 1Password, Apple, Google…) contiendra tous tes secrets EN CLAIR, passkeys comprises. Continuer ?", { title: "Attention", kind: "warning", okLabel: "Exporter", cancelLabel: "Annuler" });
+    if (!ok) return;
+    const p = await save({ defaultPath: "coffre-export.cxf.json", filters: [{ name: "CXF", extensions: ["json"] }] });
+    if (p) { await call("export_cxf", { path: p }); notify("Export CXF créé : supprime-le après usage"); }
   }
   async function doBackup() {
     const p = await save({ defaultPath: "coffre-sauvegarde.cfv", filters: [{ name: "Coffre chiffré", extensions: ["cfv"] }] });
@@ -238,11 +333,19 @@
   async function clearPin() { await call("pin_clear"); notify("Code PIN désactivé"); await loadStatus(); }
 
   let autostart = $state(false);
+  let closeToTray = $state(true);
   onMount(async () => {
     if (await call("is_desktop")) {
       try { autostart = await isEnabled(); } catch {}
+      try { closeToTray = (await call("prefs_get")).close_to_tray; } catch {}
     }
   });
+  async function toggleCloseToTray() {
+    try { await call("prefs_set", { closeToTray }); } catch (e) { notify(e, "error"); closeToTray = !closeToTray; }
+  }
+  async function copyDiag() {
+    try { await copyText(await call("diag_get"), "Journal de diagnostic copié"); } catch (e) { notify(e, "error"); }
+  }
   async function toggleAutostart() {
     try {
       if (autostart) await enable(); else await disable();
@@ -267,7 +370,8 @@
       <label for="kp">Mot de passe du fichier KeePass</label>
       <!-- svelte-ignore a11y_autofocus -->
       <input id="kp" type="password" bind:value={kdbx.password} autofocus />
-      <p class="muted small">Les fichiers protégés par un fichier-clé ne sont pas encore pris en charge : exporte-les en XML depuis KeePass.</p>
+      <label class="filepick">🔑 {kdbx.keyfileName ? `Fichier-clé : ${kdbx.keyfileName}` : "Ajouter un fichier-clé (si ta base en utilise un)"}<input type="file" hidden onchange={pickKeyfile} /></label>
+      <p class="muted small">Avec un fichier-clé, le mot de passe peut rester vide si ta base n'en a pas.</p>
       <div class="row" style="justify-content:flex-end;margin-top:14px">
         <button type="button" class="ghost" onclick={() => (kdbx = null)}>Annuler</button>
         <button class="primary" disabled={kdbx.busy}>{kdbx.busy ? "Ouverture…" : "Importer"}</button>
@@ -295,6 +399,47 @@
       <button onclick={saveHibp}>Enregistrer</button>
     </div>
   </section>
+
+  <section class="card" id="r-alias">
+    <h3>Alias e-mail</h3>
+    <p class="muted">À l'inscription sur un site, l'extension peut créer une adresse jetable qui transfère vers ta vraie boîte : en cas de fuite ou de spam, tu supprimes l'alias. Il faut un compte gratuit SimpleLogin ou addy.io et sa clé API.</p>
+    <form onsubmit={saveAlias}>
+      <label for="al-p">Service</label>
+      <select id="al-p" bind:value={alias.provider}>
+        <option value="simplelogin">SimpleLogin (simplelogin.io › API Keys)</option>
+        <option value="addy">addy.io (Paramètres › API)</option>
+        <option value="">Aucun (désactivé)</option>
+      </select>
+      {#if alias.provider}
+        <label for="al-k">Clé API</label>
+        <input id="al-k" type="password" autocomplete="off" bind:value={alias.key} placeholder={alias.configured ? "Clé enregistrée — laisser vide pour la garder" : "Colle la clé API"} />
+        {#if alias.provider === "addy"}
+          <label for="al-d">Domaine des alias (facultatif, ex. anonaddy.me ou ton domaine)</label>
+          <input id="al-d" bind:value={alias.domain} placeholder="anonaddy.me" />
+        {/if}
+      {/if}
+      <div class="row" style="margin-top:10px"><button class="primary">Enregistrer</button>{#if alias.configured}<button type="button" class="ghost" onclick={testAlias}>Créer un alias de test</button>{/if}</div>
+    </form>
+  </section>
+
+  {#if travel && (travel.vaults.length > 1 || travel.active)}
+    <section class="card" id="r-voyage">
+      <h3>Mode voyage {travel.active ? "· activé" : ""}</h3>
+      <p class="muted">Avant un passage de frontière, retire de l'appareil les coffres sensibles : leur fichier est effacé, ils restent sur GitHub. Au retour, récupère-les avec ton jeton et leur mot de passe. Seuls les coffres synchronisés peuvent être cachés ; le coffre principal reste toujours.</p>
+      {#if travel.active}
+        <p><b>Coffres cachés :</b></p>
+        {#each travel.hidden as h}
+          <div class="row"><span class="grow">🧳 {h.name} <span class="muted small">({h.repo})</span></span><button onclick={() => restoreTravel(h)}>Récupérer</button></div>
+        {/each}
+      {/if}
+      {#each travel.vaults.filter((v) => v.id !== "principal") as v}
+        <label class="check"><input type="checkbox" value={v.id} bind:group={keepTravel} disabled={!v.synced} /> Garder « {v.name} » en voyage {v.synced ? "" : "(pas synchronisé : reste sur l'appareil)"}</label>
+      {/each}
+      {#if travel.vaults.some((v) => v.id !== "principal" && v.synced)}
+        <button class="primary" style="margin-top:10px" onclick={startTravel}>🧳 Activer le mode voyage</button>
+      {/if}
+    </section>
+  {/if}
 
   <section class="card" id="r-apparence">
     <h3>Apparence</h3>
@@ -365,6 +510,9 @@
       {:else}
         <p class="muted" style="margin-top:10px">Dans Chrome ou Brave : Paramètres › Saisie automatique › « Remplir avec un autre service », puis redémarre le navigateur.</p>
       {/if}
+      <h3 style="margin-top:20px">Clés d'accès (passkeys)</h3>
+      <p class="muted">Sur Android 14 ou plus récent, Coffre-fort peut créer et utiliser tes clés d'accès dans les apps et les navigateurs. Ce sont les mêmes que sur le PC : elles se synchronisent avec le coffre.</p>
+      <button onclick={openPasskeys}>Activer Coffre-fort pour les clés d'accès</button>
     </section>
   {/if}
 
@@ -404,6 +552,18 @@
           <button onclick={async () => { try { await call("bio_enable"); bio = await call("bio_status"); notify("Activé"); } catch (e) { notify(e, "error"); } }}>Activer {bio.label}</button>
         {/if}
       {/if}
+      {#if seckey?.available || seckey?.keys?.length}
+        <h3 style="margin-top:20px">Clé de sécurité FIDO2 (YubiKey…, ce PC seulement)</h3>
+        <p class="muted">Déverrouille en branchant ta clé et en tapant son code PIN. Il faut une clé FIDO2 qui gère « hmac-secret » (YubiKey 5, Security Key NFC, SoloKey 2, Token2…). Enregistre de préférence une deuxième clé de secours. Le mot de passe maître marche toujours.</p>
+        {#each seckey.keys as k (k.id)}
+          <div class="row" style="justify-content:space-between;margin:6px 0"><span>🔑 {k.name} <span class="muted">· {new Date(k.created).toLocaleDateString(loc())}</span></span>
+            <button class="danger" onclick={() => removeSeckey(k)}>Retirer</button></div>
+        {/each}
+        <div class="row wrap">
+          <input placeholder="Nom de la clé (ex. YubiKey bleue)" bind:value={seckeyName} style="flex:1;min-width:180px" />
+          <button disabled={seckeyBusy} onclick={addSeckey}>{seckeyBusy ? "Touche ta clé (2 fois)…" : "Ajouter une clé"}</button>
+        </div>
+      {/if}
       <h3 style="margin-top:20px">Code PIN (cet appareil seulement)</h3>
       <p class="muted">Déverrouille plus vite avec un code PIN. Après 3 erreurs, le mot de passe maître est exigé.</p>
       {#if status.pin_enabled}
@@ -415,6 +575,8 @@
       {/if}
     {/if}
   </section>
+
+  <Sharing onChanged={onChanged} />
 
   <section class="card" id="r-motdepasse">
     <h3>Mot de passe maître</h3>
@@ -474,6 +636,7 @@
       {#if desktop}
         <button onclick={doBackup}>Sauvegarde chiffrée…</button>
         <button onclick={doExportCsv}>Exporter en CSV…</button>
+        <button onclick={doExportCxf}>Exporter en CXF (standard)…</button>
       {/if}
     </div>
   </section>
@@ -500,10 +663,17 @@
     <section class="card">
       <h3>Windows</h3>
       <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" bind:checked={autostart} onchange={toggleAutostart} /> Lancer Coffre-fort au démarrage de Windows</label>
-      <p class="muted">Raccourcis disponibles partout :</p>
+      <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" bind:checked={closeToTray} onchange={toggleCloseToTray} /> La croix réduit Coffre-fort dans la zone de notification (l'extension continue de remplir)</label>
+      <p class="muted small">Pour quitter vraiment : clic droit sur l'icône de la zone de notification › Quitter.</p>
+      <p class="muted">Raccourcis disponibles partout (clique dans une case puis appuie sur la combinaison voulue) :</p>
+      <form class="keys" onsubmit={saveKeys}>
+        <label for="k-quick">Afficher Coffre-fort et rechercher</label>
+        <input id="k-quick" class="mono" value={keys.quick} onkeydown={(e) => captureKey(e, "quick")} readonly />
+        <label for="k-auto">Saisie automatique dans l'application active (identifiant, Tab, mot de passe, Entrée)</label>
+        <input id="k-auto" class="mono" value={keys.autotype} onkeydown={(e) => captureKey(e, "autotype")} readonly />
+        <div class="row" style="margin-top:8px"><button class="primary">Enregistrer les raccourcis</button><button type="button" class="ghost" onclick={() => (keys = { quick: "Ctrl+Shift+Space", autotype: "Ctrl+Alt+A" })}>Valeurs par défaut</button></div>
+      </form>
       <ul class="muted">
-        <li><b>Ctrl+Maj+Espace</b> : afficher Coffre-fort et rechercher</li>
-        <li><b>Ctrl+Alt+A</b> : saisie automatique dans l'application active (identifiant, Tab, mot de passe, Entrée)</li>
         <li><b>Clic sur l'icône</b> de la zone de notification : mini-fenêtre de recherche rapide (double-clic : fenêtre complète)</li>
       </ul>
       <p class="muted">Dans l'application : <b>Ctrl+K</b> palette de commandes (chercher, copier, ouvrir sans la souris), <b>Ctrl+A</b> tout sélectionner, <b>Suppr</b> mettre à la corbeille, <b>flèches</b> pour parcourir, <b>Espace</b> pour sélectionner, <b>Ctrl+F</b> rechercher, <b>Ctrl+N</b> nouvelle entrée, <b>Ctrl+L</b> verrouiller, <b>Ctrl+G</b> générateur, <b>Ctrl+,</b> réglages, <b>Échap</b> fermer le panneau ; sur une entrée ouverte, <b>Ctrl+B</b> copie l'identifiant, <b>Ctrl+C</b> (sans texte sélectionné) le mot de passe, <b>Ctrl+T</b> le code 2FA, <b>Ctrl+E</b> modifie.</p>
@@ -525,6 +695,27 @@
       <button style="margin-top:10px" onclick={newToken}>{bridge.token ? "Régénérer le jeton" : "Créer un jeton d'appairage"}</button>
     </section>
   {/if}
+  {#if desktop}
+    <section class="card" id="r-cli">
+      <h3>Outil en ligne de commande « coffre »</h3>
+      <p class="muted">Pour les scripts et le terminal : télécharge <span class="mono">coffre.exe</span> depuis la page des versions et place-le dans un dossier du PATH. Exemples : <span class="mono">coffre get github</span>, <span class="mono">coffre totp banque</span>, <span class="mono">coffre run -e API_KEY=openai -- python script.py</span>. Chaque nouvelle session demande ton accord ici (15 minutes), et chaque secret lu est noté ci-dessous.</p>
+      {#if cli}
+        {#if cli.sessions.length}
+          <p>🟢 Session active : {cli.sessions.join(", ")} <button class="danger" onclick={async () => { await call("cli_revoke"); refreshCli(); }}>Couper</button></p>
+        {/if}
+        <details>
+          <summary>Journal des accès ({cli.log.length})</summary>
+          {#each cli.log as l}
+            <div class="small muted">{new Date(l.time).toLocaleString(loc())} · {l.client} · {l.entry ? `${l.entry} (${l.field})` : l.field}</div>
+          {:else}
+            <p class="muted small">Aucun accès pour l'instant.</p>
+          {/each}
+          {#if cli.log.length}<button class="ghost" style="margin-top:8px" onclick={async () => { await call("cli_log_clear"); refreshCli(); }}>Vider le journal</button>{/if}
+        </details>
+        <button class="ghost" onclick={refreshCli}>Actualiser</button>
+      {/if}
+    </section>
+  {/if}
   <section class="card">
     <h3>À propos</h3>
     <p class="muted">Coffre-fort version <b>{version}</b>. L'app cherche les nouvelles versions au démarrage puis toutes les 6 heures, les télécharge et vérifie leur signature toute seule. Sur Windows (installé ou portable), la nouvelle version est utilisée au prochain démarrage ; sur Android, il suffit d'appuyer sur « Installer ». Ton coffre est conservé.</p>
@@ -536,7 +727,9 @@
         <button class="primary" disabled={!!updating} onclick={updateNow}>{updating || "Rechercher une mise à jour"}</button>
       {/if}
       <button onclick={() => call("open_releases")}>Page des versions</button>
+      <button class="ghost" onclick={copyDiag}>Copier le journal de diagnostic</button>
     </div>
+    <p class="muted small">Le journal ne contient que les erreurs rencontrées, jamais tes mots de passe : colle-le pour décrire un problème.</p>
   </section>
 </div>
 {/if}
@@ -554,4 +747,5 @@
   .sw.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg2) inset; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 14px; margin-top: 12px; }
   .check input { width: auto; }
+  .filepick { display: block; margin-top: 12px; cursor: pointer; color: var(--accent); font-size: 14px; }
 </style>

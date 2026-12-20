@@ -45,6 +45,9 @@ pub fn parse(content: &str) -> Result<(Vec<EntryInput>, String)> {
 
 /// Importe dans le coffre en ignorant les doublons exacts.
 pub fn import_into(v: &mut VaultData, content: &str) -> Result<ImportResult> {
+    if crate::cxf::looks_like(content) {
+        return crate::cxf::import(v, content);
+    }
     let (items, format) = parse(content)?;
     Ok(add_items(v, items, format))
 }
@@ -67,11 +70,25 @@ fn add_items(v: &mut VaultData, items: Vec<EntryInput>, format: String) -> Impor
 
 /// Import direct d'un fichier KeePass / KeePassXC (.kdbx, versions 3 et 4).
 pub fn import_kdbx(v: &mut VaultData, bytes: &[u8], password: &str) -> Result<ImportResult> {
-    let key = keepass::DatabaseKey::new().with_password(password);
+    import_kdbx_with(v, bytes, password, None)
+}
+
+/// Comme [`import_kdbx`], avec en plus un fichier-clé KeePass (`.key`, `.keyx`)
+/// quand la base en demande un. Le mot de passe peut alors être vide.
+pub fn import_kdbx_with(v: &mut VaultData, bytes: &[u8], password: &str, keyfile: Option<&[u8]>) -> Result<ImportResult> {
+    let mut key = keepass::DatabaseKey::new();
+    if !password.is_empty() || keyfile.is_none() {
+        key = key.with_password(password);
+    }
+    if let Some(kf) = keyfile {
+        key = key
+            .with_keyfile(&mut std::io::Cursor::new(kf))
+            .map_err(|e| Error::Import(format!("fichier-clé illisible : {e}")))?;
+    }
     let db = keepass::Database::open(&mut std::io::Cursor::new(bytes), key).map_err(|e| {
         let m = e.to_string();
         if m.to_lowercase().contains("key") || m.to_lowercase().contains("hmac") || m.to_lowercase().contains("password") {
-            Error::Import("mot de passe KeePass incorrect".into())
+            Error::Import(if keyfile.is_some() { "mot de passe ou fichier-clé KeePass incorrect" } else { "mot de passe KeePass incorrect (fichier-clé manquant ?)" }.into())
         } else {
             Error::Import(format!("fichier KeePass illisible : {m}"))
         }
@@ -213,6 +230,9 @@ fn parse_csv(content: &str) -> Result<(Vec<EntryInput>, String)> {
             "identity" => EntryKind::Identity,
             "bookmark" => EntryKind::Bookmark,
             "ssh" => EntryKind::Ssh,
+            "wifi" => EntryKind::Wifi,
+            "license" => EntryKind::License,
+            "document" => EntryKind::Document,
             _ => EntryKind::Login,
         };
         let tags = get(c.tags).split(',').map(str::trim).filter(|t| !t.is_empty()).map(String::from).collect();
@@ -452,6 +472,9 @@ pub fn export_csv(v: &VaultData) -> Result<String> {
             EntryKind::Identity => "identity",
             EntryKind::Bookmark => "bookmark",
             EntryKind::Ssh => "ssh",
+            EntryKind::Wifi => "wifi",
+            EntryKind::License => "license",
+            EntryKind::Document => "document",
         };
         w.write_record([
             kind,
@@ -498,6 +521,23 @@ mod tests {
         assert_eq!((e.title.as_str(), e.password.as_str(), e.folder.as_str()), ("Ma banque", "S3cret!", "Banque"));
         assert_eq!(e.fields[0].name, "Code client");
         assert!(e.fields[0].hidden);
+    }
+
+    #[test]
+    fn kdbx_with_keyfile() {
+        let mut db = keepass::Database::new();
+        db.root_mut().add_entry().set_unprotected("Title", "Avec fichier-clé");
+        let keyfile = b"une cle aleatoire de test pour keepass 0123456789".to_vec();
+        let key = keepass::DatabaseKey::new()
+            .with_password("kp")
+            .with_keyfile(&mut std::io::Cursor::new(&keyfile))
+            .unwrap();
+        let mut buf = Vec::new();
+        db.save(&mut buf, key).unwrap();
+        let mut v = VaultData::default();
+        assert!(import_kdbx(&mut v, &buf, "kp").is_err(), "fichier-clé exigé");
+        let r = import_kdbx_with(&mut v, &buf, "kp", Some(&keyfile)).unwrap();
+        assert_eq!(r.imported, 1);
     }
 
     #[test]

@@ -30,6 +30,8 @@ pub fn bulk(state: &AppState, ids: &[Uuid], action: &str, value: &str) -> R<usiz
                 "trash" => v.data.trash(*id).is_ok(),
                 "restore" => v.data.restore(*id).is_ok(),
                 "delete" => v.data.delete(*id).is_ok(),
+                "archive" => v.data.get(*id).is_some_and(|x| !x.archived) && v.data.set_archived(*id, true).is_ok(),
+                "unarchive" => v.data.get(*id).is_some_and(|x| x.archived) && v.data.set_archived(*id, false).is_ok(),
                 "move" | "favorite" | "tag" | "untag" => {
                     let Some(x) = v.data.entries.iter_mut().find(|x| x.id == *id) else { continue };
                     let changed = match action {
@@ -88,6 +90,8 @@ pub fn fix_begin(app: AppHandle, state: State<AppState>, id: Uuid) -> R<FixStart
     let url = state.0.with_vault(|v| Ok(v.data.get(id).ok_or("Entrée introuvable")?.urls.first().cloned()))?;
     let password = vault_core::generator::generate(&Default::default()).map_err(|e| e.to_string())?;
     crate::commands::copy_and_clear(&app, &state, password.clone())?;
+    let site = url.as_deref().and_then(vault_core::model::host_of).unwrap_or_default();
+    crate::commands::remember_generated(&state.0, &password, &site);
     let opened = match url.as_deref().and_then(change_password_url) {
         Some(u) => app.opener().open_url(u, None::<&str>).is_ok(),
         None => false,

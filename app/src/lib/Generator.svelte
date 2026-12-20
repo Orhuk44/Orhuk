@@ -6,6 +6,19 @@
   let opts = $state({ length: 20, lowercase: true, uppercase: true, digits: true, symbols: true, avoid_ambiguous: true });
   let popts = $state({ words: 5, separator: "-", capitalize: true, add_number: true });
   let result = $state("");
+  import { loc } from "./i18n.js";
+
+  // Historique : chaque mot de passe copié ou créé est gardé 30 jours (chiffré).
+  let history = $state([]);
+  let showHist = $state(false);
+  let revealHist = $state(false);
+  async function loadHistory() { try { history = await call("gen_history"); } catch { history = []; } }
+  loadHistory();
+  async function copyResult() {
+    if (await copyText(result, "Copié")) { await call("gen_remember", { password: result }).catch(() => {}); loadHistory(); }
+  }
+  async function clearHistory() { await call("gen_history_clear"); history = []; notify("Historique effacé"); }
+  const when = (ms) => new Date(ms).toLocaleString(loc(), { dateStyle: "short", timeStyle: "short" });
 
   async function gen() {
     try {
@@ -30,7 +43,7 @@
   <div class="out mono">{result}</div>
   <Strength password={result} />
   <div class="row" style="margin-top:12px">
-    <button class="primary" onclick={() => copyText(result, "Copié")}>Copier</button>
+    <button class="primary" onclick={copyResult}>Copier</button>
     <button onclick={gen}>🎲 Nouveau</button>
   </div>
 
@@ -50,7 +63,30 @@
   {/if}
 </div>
 
+<div class="card" style="max-width:620px;margin-top:14px">
+  <div class="row">
+    <h3 class="grow" style="margin:0">Mots de passe générés récemment ({history.length})</h3>
+    <button class="ghost" onclick={() => (showHist = !showHist)}>{showHist ? "Masquer" : "Afficher"}</button>
+  </div>
+  <p class="muted small">Chaque mot de passe copié ici, créé dans une entrée ou proposé par l'extension est gardé 30 jours : tu ne perds jamais un mot de passe utilisé sur un site sans l'avoir enregistré.</p>
+  {#if showHist}
+    {#each history as h}
+      <div class="row hist">
+        <span class="grow mono">{revealHist ? h.password : "•".repeat(12)}</span>
+        <span class="muted small">{h.site ? `${h.site} · ` : ""}{when(h.at)}</span>
+        <button class="icon" onclick={() => copyText(h.password, "Copié")}>Copier</button>
+      </div>
+    {:else}
+      <p class="muted">Aucun pour l'instant.</p>
+    {/each}
+    {#if history.length}
+      <div class="row" style="margin-top:8px"><button class="ghost" onclick={() => (revealHist = !revealHist)}>{revealHist ? "Cacher" : "Afficher les mots de passe"}</button><button class="ghost" onclick={clearHistory}>Effacer l'historique</button></div>
+    {/if}
+  {/if}
+</div>
+
 <style>
+  .hist { padding: 6px 0; border-bottom: 1px solid var(--line); gap: 10px; }
   .out { font-size: 20px; padding: 18px 4px 6px; min-height: 56px; }
   .chk { color: var(--text); font-size: 14px; margin: 8px 0; }
   .chk input { width: auto; }

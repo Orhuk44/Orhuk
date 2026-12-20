@@ -76,12 +76,12 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 
 ## 1.5 Confort
 - ✅ Mises à jour automatiques (dépôt public) ; Android et exe portable : avertissement + lien
-- ✅ Import direct des fichiers KeePass `.kdbx` (mot de passe ; fichier-clé pas encore pris en charge)
+- ✅ Import direct des fichiers KeePass `.kdbx` (mot de passe et/ou fichier-clé depuis la 2.3)
 - ✅ Sauvegardes chiffrées automatiques dans un dossier (OneDrive, clé USB…) et restauration depuis un fichier
 - ✅ Notifications : mots de passe expirés, nouvelles fuites détectées (vérification hebdomadaire)
 - ✅ Codes Steam Guard
 - ✅ (1.5) Interface en anglais (Réglages › Apparence › Langue ; remplissage Android selon la langue du téléphone) — l'extension navigateur reste en français
-- ⬜ Raccourcis personnalisables
+- ✅ (2.3) Raccourcis personnalisables
 
 ## 1.7 → 2.0 Expérience utilisateur ✅
 - ✅ 1.7 Prise en main : assistant de premier lancement (import, kit de récupération, Windows Hello, synchro, extension ou remplissage Android), écran de déverrouillage plus clair (coffre sélectionné, Windows Hello en un clic, Verr. Maj), messages d'erreur avec une piste pour corriger
@@ -89,11 +89,27 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 - ✅ 1.9 Extension : nouveau popup (comptes du site, recherche dans tout le coffre, générateur réglable), mise à jour proposée après un changement de mot de passe, « Ne jamais proposer sur ce site », remplissage en un clic des formulaires en plusieurs étapes
 - ✅ 2.0 Finitions : animations douces (désactivables), compte à rebours visible après une copie avec « Effacer maintenant », thèmes (clair, sombre, système, OLED, contraste élevé), couleurs d'accent, taille du texte, mode compact, accessibilité (lecteur d'écran, focus visible, navigation au clavier dans la grille et les fenêtres), centre de sécurité avec plan d'action et « Corriger en 1 clic », Android : balayage pour copier, widget d'écran d'accueil et tuile des réglages rapides
 
+## 2.1 → 3.0 (feuille de route du 20 décembre 2026)
+Inspirée des nouveautés 2025-2026 de Bitwarden, 1Password, Proton Pass, KeePassXC, Dashlane et Apple Passwords.
+
+- ✅ 2.1 Mise à jour automatique (PC portable, PC installé, Android)
+- ✅ 2.2 Toujours disponible : la croix range l'app dans la zone de notification (option), démarrage avec Windows proposé dans l'assistant, l'extension ouvre la fenêtre de déverrouillage quand le coffre est verrouillé, synchro automatique toutes les 15 minutes et au retour sur l'app, export et partage depuis le téléphone, sauvegardes relues après écriture, journal de diagnostic
+- ✅ 2.3 Organisation : archivage (caché de la recherche et du remplissage), historique du générateur (30 jours, synchronisé), alerte d'entrée incomplète, aperçu des images et PDF joints, types Wi-Fi (avec QR code de connexion) / licence / pièce d'identité, raccourcis globaux personnalisables, fichier-clé KeePass
+- ✅ 2.4 Remplissage précis : règles de mot de passe par site (attribut passwordrules, liste publique d'Apple, limites du champ), formulaires dans les cadres du même site, fenêtres HTTP Basic Auth, identités et cartes remplies dans le seul formulaire choisi, comptes avec clé d'accès en premier, code 2FA copié après remplissage (option), enregistrer un compte tapé depuis le menu
+- ✅ 2.5 Identité : alias e-mail (SimpleLogin, addy.io) dans l'éditeur et l'extension, sites proposant la 2FA (2fa.directory) dans le centre de sécurité, alerte anti-hameçonnage dans l'extension (site qui imite un site du coffre : lettres échangées, cyrillique, faute de frappe), génération de clés SSH Ed25519, mode voyage (coffres synchronisés retirés de l'appareil puis récupérés depuis GitHub)
+- ✅ 2.6 Échange et Android : import/export au format standard CXF 1.0 de la FIDO Alliance (identifiants, 2FA, clés d'accès, cartes, Wi-Fi, notes, identités, champs perso, historique du générateur), clés d'accès dans les apps et navigateurs d'Android 14+ (Gestionnaire d'identifiants : navigateurs reconnus, apps vérifiées par Digital Asset Links, confirmation par empreinte)
+- ✅ 2.7 Déverrouillage par clé de sécurité FIDO2 sur Windows (YubiKey 5 et autres clés hmac-secret, code PIN de la clé exigé, plusieurs clés dont une de secours)
+- ✅ 2.8 Partage par lien : contenu chiffré dans le lien (après le #, jamais envoyé au serveur), page de lecture sur GitHub Pages (docs/partage), date limite chiffrée, phrase secrète en option ; le fichier HTML chiffré reste disponible
+- ✅ 2.9 Outil en ligne de commande `coffre` (list, get, totp, gen, run avec secrets en variables d'environnement) : passe par l'app ouverte, chaque session de 15 minutes est approuvée dans l'app, journal des accès
+- ✅ 3.0 Clés personnelles hybrides X25519 + ML-KEM-768 (code de partage), coffres partagés par membres (chacun ouvre avec sa clé, retrait = nouvelle clé du coffre), accès d'urgence avec délai via GitHub Actions (demande du proche, refus en fermant la demande), revue de sécurité (SECURITY.md)
+  - Choix : le chiffrement entrée par entrée (« format v3 ») n'a pas été fait. Il aurait obligé à mettre à jour tous les appareils en même temps et laissé en clair le nombre d'entrées et leurs dates, pour peu de gain (la synchro envoie de toute façon le fichier entier). Les nouveautés 3.0 restent lisibles par les versions 2.x.
+- Plus tard, à la demande : mise à jour automatique de l'extension
+
 ## Nouvelles idées (recherche de décembre 2026)
-- ⬜ Sites qui proposent la 2FA alors que tu ne l'as pas activée (liste publique 2fa.directory)
-- ⬜ Alias e-mail à l'inscription (SimpleLogin ou addy.io, avec ta clé) pour ne jamais donner ta vraie adresse
-- ⬜ Mode voyage : cacher certains coffres de l'appareil le temps d'un passage de frontière
-- ⬜ Règles de mot de passe par site (longueur maximale, caractères refusés) reconnues automatiquement
+- ✅ (2.5) Sites qui proposent la 2FA alors que tu ne l'as pas activée (liste publique 2fa.directory)
+- ✅ (2.5) Alias e-mail à l'inscription (SimpleLogin ou addy.io, avec ta clé) pour ne jamais donner ta vraie adresse
+- ✅ (2.5) Mode voyage : cacher certains coffres de l'appareil le temps d'un passage de frontière
+- ✅ (2.4) Règles de mot de passe par site (longueur maximale, caractères refusés) reconnues automatiquement
 
 ## Sécurité à long terme
 - ⬜ 🔑 Exe signé (certificat de signature de code, ou Azure Trusted Signing ~10 $/mois) pour supprimer l'alerte SmartScreen

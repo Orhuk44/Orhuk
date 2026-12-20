@@ -77,16 +77,25 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   const url = sender.tab?.url;
   const tabId = sender.tab?.id;
-  if (!url || sender.frameId !== 0) return false;
+  if (!url) return false;
+  // Formulaire dans un cadre (iFrame) : l'app vérifie qu'il est du même site que la page.
+  const frame = sender.frameId ? sender.url : undefined;
+  const call = (path, body = {}) => api(path, frame ? { ...body, url, frame } : body);
   (async () => {
     try {
       switch (msg.type) {
         case "logins": {
           const { autofill = true, offerSave = true } = await chrome.storage.local.get(["autofill", "offerSave"]);
           if (await isNever(url)) return reply({ never: true, logins: [] });
-          const res = await api("/logins", { url, strict: true });
+          const res = await call("/logins", { url, strict: true });
           return reply({ ...res, autofill, offerSave });
         }
+        case "alias":
+          return reply(await call("/alias", { url }));
+        case "unlock":
+          return reply(await call("/show"));
+        case "status":
+          return reply(await call("/status"));
         case "never": {
           const h = hostOf(url);
           const list = await neverList();
@@ -108,19 +117,27 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           return reply({ id: r.id });
         }
         case "fill":
-          return reply(await api("/fill", { id: msg.id, url, strict: true }));
+          return reply(await call("/fill", { id: msg.id, url, strict: true }));
         case "identities":
-          return reply(await api("/identities"));
+          return reply(await call("/identities"));
         case "identity":
-          return reply(await api("/identity", { id: msg.id }));
+          return reply(await call("/identity", { id: msg.id }));
         case "cards":
           if (!url.startsWith("https://")) return reply({ cards: [] });
-          return reply(await api("/cards"));
+          return reply(await call("/cards"));
         case "card":
           if (!url.startsWith("https://")) return reply({ error: "HTTPS requis" });
-          return reply(await api("/card", { id: msg.id }));
-        case "generate":
-          return reply(await api("/generate", { length: 20 }));
+          return reply(await call("/card", { id: msg.id }));
+        case "generate": {
+          // Règles du site : attribut de la page, sinon liste publique d'Apple.
+          const rules = msg.rules || (await siteRules(url)) || undefined;
+          return reply(await call("/generate", { length: 20, url, remember: true, rules, minlength: msg.minlength || undefined, maxlength: msg.maxlength || undefined }));
+        }
+        case "copyTotp": {
+          const { copyTotp = true } = await chrome.storage.local.get("copyTotp");
+          if (!copyTotp) return reply({});
+          return reply(await call("/copy-totp", { id: msg.id, url, strict: true }));
+        }
         case "captured": {
           // Identifiants soumis : faut-il proposer de les enregistrer ?
           const { offerSave = true } = await chrome.storage.local.get("offerSave");
@@ -129,7 +146,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const rem = await remembered(tabId, url, 30 * 60000);
           const username = msg.username || (msg.change ? rem?.username : "") || "";
           const id = msg.change || !msg.username || msg.username === rem?.username ? rem?.id : undefined;
-          const r = await api("/save", { url, username, password: msg.password, check: true, id });
+          const r = await call("/save", { url, username, password: msg.password, check: true, id });
           if (r.status === "new" || r.status === "update") {
             await store.set({ [key(tabId)]: { url, username, password: msg.password, status: r.status, id, ts: Date.now() } });
           }
@@ -146,7 +163,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const p = (await store.get(key(tabId)))[key(tabId)];
           await store.remove(key(tabId));
           if (!p) return reply({ error: "rien à enregistrer" });
-          const r = await api("/save", { url: p.url, username: p.username, password: p.password, id: p.id });
+          const r = await call("/save", { url: p.url, username: p.username, password: p.password, id: p.id });
           if (p.id && r.status === "updated") await store.remove(fkey(tabId));
           return reply(r);
         }
@@ -164,6 +181,59 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => store.remove([key(tabId), fkey(tabId)]));
+
+// Règles de mot de passe connues (longueur maximale, caractères refusés…) :
+// liste publique « password-manager-resources » d'Apple, mise en cache 7 jours.
+const RULES_URL = "https://raw.githubusercontent.com/apple/password-manager-resources/main/quirks/password-rules.json";
+async function siteRules(url) {
+  let host = "";
+  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return null; }
+  let { quirks, quirksAt = 0 } = await chrome.storage.local.get(["quirks", "quirksAt"]);
+  if (!quirks || Date.now() - quirksAt > 7 * 86400000) {
+    try {
+      const r = await fetch(RULES_URL);
+      if (r.ok) {
+        quirks = Object.fromEntries(Object.entries(await r.json()).map(([d, v]) => [d, v["password-rules"]]).filter(([, v]) => v));
+        await chrome.storage.local.set({ quirks, quirksAt: Date.now() });
+      }
+    } catch {}
+  }
+  if (!quirks) return null;
+  // Domaine exact, puis domaines parents (compte.exemple.fr → exemple.fr).
+  const parts = host.split(".");
+  for (let i = 0; i < parts.length - 1; i++) {
+    const d = parts.slice(i).join(".");
+    if (quirks[d]) return quirks[d];
+  }
+  return null;
+}
+
+// Fenêtres d'authentification HTTP (« Basic Auth ») : remplies avec le compte
+// du site s'il n'y en a qu'un. Un seul essai par requête pour ne pas boucler.
+const authTried = new Set();
+async function authFor(details) {
+  if (details.isProxy || authTried.has(details.requestId)) return {};
+  authTried.add(details.requestId);
+  setTimeout(() => authTried.delete(details.requestId), 60000);
+  try {
+    const { autofill = true } = await chrome.storage.local.get("autofill");
+    if (!autofill || (await isNever(details.url))) return {};
+    const r = await api("/logins", { url: details.url, strict: true });
+    if (r.locked || r.logins?.length !== 1) return {};
+    const c = await api("/fill", { id: r.logins[0].id, url: details.url, strict: true });
+    return c.password ? { authCredentials: { username: c.username || "", password: c.password } } : {};
+  } catch {
+    return {};
+  }
+}
+try {
+  chrome.webRequest?.onAuthRequired.addListener((details, callback) => {
+    authFor(details).then(callback);
+  }, { urls: ["<all_urls>"] }, ["asyncBlocking"]);
+} catch {
+  // Firefox : réponse par promesse.
+  try { chrome.webRequest?.onAuthRequired.addListener((d) => authFor(d), { urls: ["<all_urls>"] }, ["blocking"]); } catch {}
+}
 
 // Suggestions intégrées du navigateur (mots de passe, adresses, cartes) :
 // coupées tant que l'option est active, pour que seul le menu Coffre-fort
@@ -197,7 +267,7 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== "generate" || !tab?.id) return;
   try {
-    const { password } = await api("/generate", { length: 20 });
+    const { password } = await api("/generate", { length: 20, url: tab.url, remember: true, rules: (await siteRules(tab.url)) || undefined });
     await chrome.scripting.executeScript({
       target: { tabId: tab.id, frameIds: [info.frameId ?? 0] },
       func: (pw) => {

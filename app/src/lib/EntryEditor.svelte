@@ -2,7 +2,8 @@
   import { onMount } from "svelte";
   import { call, notify, scanQr, qrFromFile } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
-  import { KINDS, IDENTITY_FIELDS, emptyIdentity } from "./kinds.js";
+  import { ask } from "./i18n.js";
+  import { KINDS, IDENTITY_FIELDS, emptyIdentity, FIELD_LABELS, PRESET_FIELDS, HAS_CREDS } from "./kinds.js";
 
   let { id, kind = "login", folders = [], defaultFolder = "", onSaved, onCancel } = $props();
   let f = $state({ expires_days: 0, kind, title: "", username: "", password: "", urls: [""], notes: "", tags: [], folder: defaultFolder, totp: "", favorite: false, fields: [], identity: emptyIdentity(), ssh_public_key: "" });
@@ -18,11 +19,28 @@
     }
   });
 
-  // Cartes : champs expiration et code de sécurité (utilisés par l'extension).
+  // Champs proposés d'office selon la catégorie (carte : expiration et code
+  // utilisés par l'extension ; Wi-Fi : sécurité pour le QR code…).
   $effect(() => {
-    if (f.kind !== "card") return;
-    if (!f.fields.some((x) => /expir/i.test(x.name))) f.fields.push({ name: "Expiration (MM/AA)", value: "", hidden: false });
-    if (!f.fields.some((x) => /cvc|cvv|sécurité|cryptogramme/i.test(x.name))) f.fields.push({ name: "Code de sécurité", value: "", hidden: true });
+    if (f.kind === "card") {
+      if (!f.fields.some((x) => /expir/i.test(x.name))) f.fields.push({ name: "Expiration (MM/AA)", value: "", hidden: false });
+      if (!f.fields.some((x) => /cvc|cvv|sécurité|cryptogramme/i.test(x.name))) f.fields.push({ name: "Code de sécurité", value: "", hidden: true });
+      return;
+    }
+    for (const [name, hidden] of PRESET_FIELDS[f.kind] || []) {
+      const key = name.split(" (")[0].toLowerCase();
+      if (!f.fields.some((x) => x.name.toLowerCase().startsWith(key))) f.fields.push({ name, value: "", hidden });
+    }
+  });
+  const presetNames = $derived((PRESET_FIELDS[f.kind] || []).map(([n]) => n));
+  // Entrée incomplète (comme 1Password) : prévenir sans bloquer.
+  const missing = $derived.by(() => {
+    if (f.kind !== "login") return [];
+    const m = [];
+    if (!f.urls.some((u) => u.trim())) m.push("le site web");
+    if (!f.username.trim()) m.push("l'identifiant");
+    if (!f.password) m.push("le mot de passe");
+    return m;
   });
 
   let desktop = $state(true);
@@ -41,8 +59,28 @@
   async function gen() {
     f.password = await call("generate_password", {
       options: { length: 20, lowercase: true, uppercase: true, digits: true, symbols: true, avoid_ambiguous: true },
+      remember: true,
     });
     show = true;
+  }
+
+  // Alias e-mail pour ce site (service configuré dans les Réglages).
+  let aliasBusy = $state(false);
+  async function makeAlias() {
+    aliasBusy = true;
+    try {
+      f.username = await call("alias_create", { site: f.urls.find((u) => u.trim()) || f.title });
+      notify("Alias e-mail créé");
+    } catch (x) { err = x; } finally { aliasBusy = false; }
+  }
+  async function genSsh() {
+    if (f.password && !(await ask("Remplacer la clé actuelle par une nouvelle ?", { title: "Clé SSH", kind: "warning", okLabel: "Remplacer", cancelLabel: "Annuler" }))) return;
+    try {
+      const k = await call("ssh_generate", { comment: f.username || f.title });
+      f.password = k.private_key;
+      f.ssh_public_key = k.public_key;
+      notify("Nouvelle clé Ed25519 créée : copie la clé publique sur le serveur");
+    } catch (x) { err = x; }
   }
 
   async function save(e) {
@@ -51,8 +89,8 @@
     const input = {
       kind: f.kind,
       title: f.title,
-      username: ["login", "card", "ssh"].includes(f.kind) ? f.username : "",
-      password: ["login", "card", "ssh"].includes(f.kind) ? f.password : "",
+      username: HAS_CREDS.includes(f.kind) ? f.username : "",
+      password: HAS_CREDS.includes(f.kind) ? f.password : "",
       ssh_public_key: f.kind === "ssh" ? f.ssh_public_key : "",
       expires_days: f.kind === "login" ? Number(f.expires_days) || 0 : 0,
       urls: ["login", "bookmark"].includes(f.kind) ? f.urls.map((u) => u.trim()).filter(Boolean) : [],
@@ -62,7 +100,7 @@
       tags: tagText.split(",").map((t) => t.trim()).filter(Boolean),
       totp: f.kind === "login" ? f.totp.trim() || null : null,
       favorite: f.favorite,
-      fields: f.fields.filter((x) => x.name.trim() && (f.kind !== "card" || x.value.trim() || !/expir|sécurité/i.test(x.name))),
+      fields: f.fields.filter((x) => x.name.trim() && (x.value.trim() || !(f.kind === "card" ? /expir|sécurité/i.test(x.name) : presetNames.includes(x.name)))),
     };
     try {
       const newId = await call("save_entry", { id, input });
@@ -102,6 +140,7 @@
   {#if f.kind === "ssh"}
     <label for="sshuser">Utilisateur / hôte (ex. moi@serveur.fr)</label>
     <input id="sshuser" bind:value={f.username} autocomplete="off" />
+    <button type="button" style="margin-top:10px" onclick={genSsh}>🎲 Générer une nouvelle clé Ed25519</button>
     <label for="sshpub">Clé publique</label>
     <textarea id="sshpub" class="mono" rows="3" bind:value={f.ssh_public_key} placeholder="ssh-ed25519 AAAA…"></textarea>
     <label for="sshpriv">Clé privée</label>
@@ -109,16 +148,21 @@
     <p class="muted" style="font-size:12px">Si la clé a une phrase de passe, ajoute un champ personnalisé masqué nommé « Phrase de passe » (utile pour l'agent SSH).</p>
   {/if}
 
-  {#if f.kind === "login" || f.kind === "card"}
-    <label for="user">{f.kind === "card" ? "Titulaire" : "Identifiant / e-mail"}</label>
-    <input id="user" bind:value={f.username} autocomplete="off" />
-    <label for="pass">{f.kind === "card" ? "Numéro de carte" : "Mot de passe"}</label>
+  {#if HAS_CREDS.includes(f.kind) && f.kind !== "ssh"}
+    <label for="user">{FIELD_LABELS[f.kind][0]}</label>
     <div class="row">
-      <input id="pass" class="grow mono" type={show ? "text" : "password"} bind:value={f.password} autocomplete="off" />
-      <button type="button" class="icon" onclick={() => (show = !show)}>{show ? "Masquer" : "Afficher"}</button>
-      {#if f.kind === "login"}<button type="button" class="icon" onclick={gen}>🎲 Générer</button>{/if}
+      <input id="user" class="grow" bind:value={f.username} autocomplete="off" />
+      {#if f.kind === "login"}<button type="button" class="icon" onclick={makeAlias} disabled={aliasBusy} title="Créer une adresse jetable (SimpleLogin / addy.io)">✉️ Alias</button>{/if}
     </div>
-    {#if f.kind === "login"}<Strength password={f.password} />{/if}
+    {#if FIELD_LABELS[f.kind][1]}
+      <label for="pass">{FIELD_LABELS[f.kind][1]}</label>
+      <div class="row">
+        <input id="pass" class="grow mono" type={show ? "text" : "password"} bind:value={f.password} autocomplete="off" />
+        <button type="button" class="icon" onclick={() => (show = !show)}>{show ? "Masquer" : "Afficher"}</button>
+        {#if f.kind === "login" || f.kind === "wifi"}<button type="button" class="icon" onclick={gen}>🎲 Générer</button>{/if}
+      </div>
+      {#if f.kind === "login" || f.kind === "wifi"}<Strength password={f.password} />{/if}
+    {/if}
   {/if}
 
   {#if f.kind === "login" || f.kind === "bookmark"}
@@ -173,6 +217,9 @@
     <input type="checkbox" style="width:auto" bind:checked={f.favorite} /> Favori
   </label>
 
+  {#if missing.length}
+    <div class="incomplete" role="status">⚠️ Entrée incomplète : il manque {missing.join(", ")}. Tu peux enregistrer quand même, mais le remplissage automatique en a besoin.</div>
+  {/if}
   {#if err}<div class="error">{err}</div>{/if}
   <div class="row" style="margin-top:20px">
     <button class="primary">Enregistrer</button>
@@ -183,6 +230,7 @@
 <style>
   .wrap { padding: 22px 24px 40px; }
   .filebtn { margin: 0; color: var(--text); font-size: 14px; background: var(--bg3); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  .incomplete { margin-top: 16px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 10px; font-size: 13px; line-height: 1.4; }
   .kinds button { font-size: 18px; padding: 6px 12px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
   .grid2 .wide { grid-column: 1 / 3; }

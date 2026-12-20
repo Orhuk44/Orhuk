@@ -28,7 +28,7 @@ fn candidates(state: &AppState, window_title: &str) -> Option<Vec<Candidate>> {
     let v = g.as_ref()?;
     Some(
         v.data
-            .active()
+            .fillable()
             .filter(|e| e.kind == EntryKind::Login)
             .filter(|e| {
                 let t = e.title.to_lowercase();

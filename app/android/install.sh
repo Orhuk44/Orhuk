@@ -15,6 +15,8 @@ cp "$HERE/proguard-coffre.pro" "$A/"
 G="$A/build.gradle.kts"
 grep -q 'androidx.biometric:biometric' "$G" || sed -i 's#^\(\s*\)implementation("androidx.appcompat:appcompat:[^"]*")#&\n\1implementation("androidx.biometric:biometric:1.1.0")#' "$G"
 grep -q 'androidx.biometric:biometric' "$G" || { echo "Dépendance biometric non ajoutée"; exit 1; }
+grep -q 'androidx.credentials:credentials' "$G" || sed -i 's#^\(\s*\)implementation("androidx.biometric:biometric:[^"]*")#&\n\1implementation("androidx.credentials:credentials:1.5.0")#' "$G"
+grep -q 'androidx.credentials:credentials' "$G" || { echo "Dépendance credentials non ajoutée"; exit 1; }
 # Suggestions dans la barre du clavier (Android 11+).
 grep -q 'androidx.autofill:autofill' "$G" || sed -i 's#^\(\s*\)implementation("androidx.biometric:biometric:[^"]*")#&\n\1implementation("androidx.autofill:autofill:1.1.0")#' "$G"
 grep -q 'androidx.autofill:autofill' "$G" || { echo "Dépendance autofill non ajoutée"; exit 1; }
@@ -53,4 +55,5 @@ grep -q 'com.brave.browser' "$M"
 grep -q REQUEST_INSTALL_PACKAGES "$M"
 grep -q CoffreFileProvider "$M"
 grep -q CoffreTile "$M"
+grep -q CoffreCredentialService "$M"
 echo "Service de saisie automatique, widget et tuile ajoutés."

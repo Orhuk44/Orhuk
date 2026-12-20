@@ -17,7 +17,7 @@ type R<T> = Result<T, String>;
 
 const API: &str = "https://api.github.com";
 
-fn client() -> R<reqwest::Client> {
+pub(crate) fn client() -> R<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent("coffre-fort-sync")
         .timeout(std::time::Duration::from_secs(30))
@@ -25,7 +25,7 @@ fn client() -> R<reqwest::Client> {
         .map_err(|e| e.to_string())
 }
 
-fn check_repo(repo: &str) -> R<()> {
+pub(crate) fn check_repo(repo: &str) -> R<()> {
     let ok = repo.split('/').count() == 2
         && repo.split('/').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)));
     if ok { Ok(()) } else { Err("Dépôt attendu au format « propriétaire/nom »".into()) }
@@ -42,7 +42,7 @@ fn contents_url(cfg: &SyncSettings) -> String {
     format!("{API}/repos/{}/contents/{path}", cfg.repo)
 }
 
-fn url_escape(s: &str) -> String {
+pub(crate) fn url_escape(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
@@ -70,7 +70,7 @@ struct ContentResp {
 }
 
 /// Télécharge le coffre distant : None s'il n'existe pas encore.
-async fn fetch(c: &reqwest::Client, cfg: &SyncSettings) -> R<Option<(EncryptedVault, String)>> {
+pub(crate) async fn fetch(c: &reqwest::Client, cfg: &SyncSettings) -> R<Option<(EncryptedVault, String)>> {
     let url = contents_url(cfg);
     let r = c
         .get(&url)
@@ -164,7 +164,8 @@ async fn sync_inner(state: &AppState, password: Option<String>) -> R<SyncResult>
             let v = g.as_mut().ok_or("Coffre verrouillé")?;
             let sha = match &remote {
                 Some((renc, sha)) => {
-                    let rdata = v.try_unlock_other(renc, password.as_deref()).map_err(|_| {
+                    let ident = s.member_identity.lock().unwrap().clone();
+                    let rdata = v.absorb(renc, password.as_deref(), ident.as_ref()).map_err(|_| {
                         "Le coffre en ligne utilise un autre mot de passe maître : saisis-le pour fusionner".to_string()
                     })?;
                     result.stats = merge(&mut v.data, &rdata);

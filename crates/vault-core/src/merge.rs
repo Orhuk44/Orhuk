@@ -53,6 +53,16 @@ pub fn merge(local: &mut VaultData, remote: &VaultData) -> MergeStats {
     tombstones.sort_by_key(|t| t.deleted);
     local.tombstones = tombstones;
 
+    // Mots de passe générés : union des deux appareils, sans doublon.
+    for g in &remote.generated {
+        if !local.generated.iter().any(|l| l.at == g.at && l.password == g.password) {
+            local.generated.push(g.clone());
+        }
+    }
+    local.generated.sort_by(|a, b| b.at.cmp(&a.at));
+    let now = crate::now_ms();
+    local.generated.retain(|g| now - g.at < crate::model::GENERATED_KEEP_MS);
+
     if remote.settings_modified > local.settings_modified {
         // La configuration de synchro reste celle de l'appareil local.
         let sync = local.settings.sync.take();

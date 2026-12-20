@@ -1,6 +1,6 @@
 // Détecte les formulaires de connexion et les remplit depuis Coffre-fort.
 (() => {
-  if (window.top !== window) return;
+  // Aussi dans les cadres (iFrames) : l'app ne répond que s'ils sont du même site que la page.
   const secure = location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname);
   if (!secure) return; // jamais de remplissage automatique sur une page HTTP
 
@@ -61,6 +61,8 @@
     if (!fields.user?.value || fields.user.value !== creds.username) setValue(fields.user, creds.username);
     setValue(fields.pw, creds.password);
     if (fields.otp && !fields.pw && !fields.user) setValue(fields.otp, creds.totp);
+    // Code 2FA demandé à l'étape suivante : copié d'avance (effacé ensuite par l'app).
+    if (creds.totp && !fields.otp) send({ type: "copyTotp", id }).then((r) => r?.ok && toast("Code 2FA copié : colle-le à l'étape suivante"));
     filled.add(fields.pw || fields.user);
     // Retenu pour l'étape suivante (mot de passe sur une autre page) et
     // pour reconnaître un changement de mot de passe sur ce compte.
@@ -130,14 +132,19 @@
     return b;
   }
 
+  // Ne remplir que le formulaire du champ choisi (pas toute la page).
+  const scopeOf = (el) => el?.form || el?.closest?.("fieldset, [role=form], section, main") || document;
+
   async function itemsFor(el, kind) {
     const out = [];
     if (kind === "user" || kind === "pw" || kind === "newpw" || kind === "otp") {
       if (!cache || cache.locked || cache.error) cache = await send({ type: "logins" });
       if (cache.never) return [];
-      if (cache.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => { cache = null; })];
+      if (cache.locked) return [lockedItem()];
       if (cache.error) return [];
       const logins = cache.logins || [];
+      // Site inconnu qui ressemble à un site du coffre : avertir avant toute saisie.
+      if (cache.lookalike && (kind === "pw" || kind === "user")) out.push(warnItem(cache.lookalike));
       if (kind === "otp") {
         for (const l of logins.filter((l) => l.has_totp))
           out.push(item(`🔢 Code 2FA · ${l.title}`, l.username, async (t) => {
@@ -147,43 +154,108 @@
         return out;
       }
       for (const l of logins)
-        out.push(item(l.title, l.username || "(sans identifiant)", async (t) => {
+        out.push(item(l.has_passkey ? `🔐 ${l.title}` : l.title, (l.username || "(sans identifiant)") + (l.has_passkey ? " · clé d'accès disponible" : ""), async (t) => {
           const f = findFields();
           if (kind === "user" && f.user !== t) f.user = t;
           await fill(l.id, f);
         }));
       if (kind === "newpw" || (kind === "pw" && !logins.length))
         out.push(item("🎲 Générer un mot de passe fort", "Rempli ici et dans le champ de confirmation", async (t) => {
-          const r = await send({ type: "generate" });
+          const r = await send({ type: "generate", ...rulesOf(t) });
           if (!r.password) return;
           const all = [...document.querySelectorAll('input[type="password"]')].filter(visible);
           const targets = kind === "newpw" ? all.filter((i) => kindOf(i) === "newpw" || i === t) : [t];
           for (const i of targets.length ? targets : [t]) setValue(i, r.password);
         }));
+      // Inscription : proposer une adresse e-mail jetable (alias) pour ce site.
+      if (kind === "user" && cache.alias && !logins.length && (el.type === "email" || /mail/.test(hintOf(el))))
+        out.push(item("✉️ Créer un alias e-mail pour ce site", "Ta vraie adresse reste cachée (SimpleLogin / addy.io)", async (t) => {
+          const r = await send({ type: "alias" });
+          if (r.alias) { setValue(t, r.alias); toast(`Alias créé : ${r.alias}`); } else toast(r.error || "Alias impossible");
+        }));
+      const saveIt = saveTypedItem(logins);
+      if (saveIt) out.push(saveIt);
       if (out.length) out.push(neverItem());
       return out;
     }
     if (kind === "identity" || (kind === "user" && !el.form?.querySelector('input[type="password"]'))) {
       const r = await send({ type: "identities" });
-      if (r.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => {})];
+      if (r.locked) return [lockedItem()];
       for (const i of r.identities || [])
         out.push(item(`🪪 ${i.title}`, [i.name, i.email].filter(Boolean).join(" · "), async () => {
           const id = await send({ type: "identity", id: i.id });
-          if (!id.error) fillIdentity(id);
+          if (!id.error) fillIdentity(id, scopeOf(el));
         }));
       return out;
     }
     if (kind === "card") {
       const r = await send({ type: "cards" });
-      if (r.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => {})];
+      if (r.locked) return [lockedItem()];
       for (const c of r.cards || [])
         out.push(item(`💳 ${c.title}`, [c.holder, c.last4 && `•••• ${c.last4}`].filter(Boolean).join(" · "), async () => {
           const card = await send({ type: "card", id: c.id });
-          if (!card.error) fillCard(card);
+          if (!card.error) fillCard(card, scopeOf(el));
         }));
       return out;
     }
     return out;
+  }
+
+  // Coffre verrouillé : un clic affiche la fenêtre de déverrouillage de l'app
+  // (Windows Hello se lance tout seul), puis le menu revient dès que c'est fait.
+  function lockedItem() {
+    return item("🔒 Coffre-fort est verrouillé", "Cliquer pour déverrouiller", async (t) => {
+      cache = null;
+      const r = await send({ type: "unlock" });
+      if (r.error) return;
+      for (let i = 0; i < 60; i++) {
+        await new Promise((res) => setTimeout(res, 1000));
+        const st = await send({ type: "status" });
+        if (st.error || st.locked) continue;
+        if (t && document.contains(t)) { t.focus(); openFor(t); }
+        return;
+      }
+    });
+  }
+
+  // Contraintes du champ : attribut passwordrules, longueurs minimale et maximale.
+  function rulesOf(el) {
+    const out = {};
+    const pr = el?.getAttribute?.("passwordrules");
+    if (pr) out.rules = pr;
+    if (el?.maxLength > 0 && el.maxLength < 200) out.maxlength = el.maxLength;
+    if (el?.minLength > 0) out.minlength = el.minLength;
+    return out;
+  }
+
+  function warnItem(real) {
+    const b = item(`⚠️ Ce site n'est pas ${real}`, `Il lui ressemble : vérifie l'adresse avant de taper un mot de passe`, () => {});
+    b.classList.add("cf-warn");
+    return b;
+  }
+
+  // Petit message discret en bas de la page.
+  function toast(text) {
+    const t = document.createElement("div");
+    t.className = "coffre-fort-toast";
+    t.textContent = `🛡 ${text}`;
+    document.body.append(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+
+  // Compte tapé à la main et pas encore dans le coffre : l'enregistrer d'ici.
+  function saveTypedItem(logins) {
+    const f = findFields();
+    const password = f.pw?.value;
+    const username = f.user && f.user.type !== "password" ? f.user.value : "";
+    if (!password || logins.some((l) => l.username && l.username === username)) return null;
+    return item("＋ Enregistrer ce compte dans Coffre-fort", username || "(sans identifiant)", async () => {
+      const r = await send({ type: "captured", username, password });
+      if (r.status !== "new" && r.status !== "update") return toast("Déjà enregistré");
+      const s = await send({ type: "save" });
+      toast(s.error ? s.error : s.locked ? "Coffre verrouillé : rien n'a été enregistré" : "Enregistré dans Coffre-fort ✓");
+      cache = null;
+    });
   }
 
   function neverItem() {
@@ -310,7 +382,7 @@
     send({ type: "captured", username: user || "", password, change: !!fresh }).then((r) => {
       // Si la page ne change pas (application d'une seule page), on propose ici.
       if (r?.status === "new" || r?.status === "update")
-        setTimeout(() => send({ type: "pending" }).then((p) => p?.host && showSaveBar(p)), 2000);
+        setTimeout(() => send({ type: "pending" }).then((p) => p?.host && showSaveBar(p)), 2000); // dans le cadre où l'on a soumis
     });
   }
   document.addEventListener("submit", capture, true);
@@ -369,7 +441,7 @@
     bar.append(txt, yes, no, never);
     document.body.append(bar);
   }
-  send({ type: "pending" }).then((p) => p?.host && showSaveBar(p));
+  if (window.top === window) send({ type: "pending" }).then((p) => p?.host && showSaveBar(p));
 
   // Pages dynamiques : on rescane quand le DOM change (avec un délai).
   let timer = null;

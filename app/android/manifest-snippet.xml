@@ -51,3 +51,15 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/coffre_maj_paths" />
         </provider>
+        <!-- Clés d'accès dans le Gestionnaire d'identifiants d'Android 14+ (2.6) -->
+        <service
+            android:name=".CoffreCredentialService"
+            android:label="Coffre-fort"
+            android:icon="@mipmap/ic_launcher"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data android:name="android.credentials.provider" android:resource="@xml/coffre_credentials" />
+        </service>

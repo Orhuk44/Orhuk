@@ -11,7 +11,9 @@
   async function pick(id) {
     open = false;
     if (id === list.current) return;
-    await call("vault_select", { id });
+    // Coffre partagé : ouvert directement avec la clé personnelle du coffre ouvert.
+    try { await call("vault_open_with_identity", { id }); notify("Coffre partagé ouvert avec ta clé personnelle"); }
+    catch { await call("vault_select", { id }); }
     await load(); onChanged();
   }
   async function add(e) {

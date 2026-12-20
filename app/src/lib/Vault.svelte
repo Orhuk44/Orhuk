@@ -31,6 +31,7 @@
   let layout = $state(localStorage.getItem("layout") || "tiles");
   let syncing = $state(false);
   let hasSync = $state(false);
+  let lastAutoSync = 0;
   let searchEl = $state();
   let palette = $state(false);
   let welcome = $state(localStorage.getItem("bienvenue") === "a-faire");
@@ -101,9 +102,11 @@
         delete: `${n} élément(s) supprimé(s) définitivement`,
         favorite: value === "1" ? `${n} élément(s) ajouté(s) aux favoris` : `${n} élément(s) retiré(s) des favoris`,
         tag: `Tag #${value} ajouté à ${n} élément(s)`,
+        archive: `${n} élément(s) archivé(s) : cachés de la recherche et du remplissage`,
+        unarchive: `${n} élément(s) sorti(s) des archives`,
       }[action];
       notify(msg);
-      if (["trash", "restore", "delete"].includes(action)) { sel.clear(); if (ids.includes(selected)) selected = null; }
+      if (["trash", "restore", "delete", "archive", "unarchive"].includes(action)) { sel.clear(); if (ids.includes(selected)) selected = null; }
       bulkMode = null; bulkFolder = ""; bulkTag = "";
       changed();
     } catch (e) { notify(e, "error"); }
@@ -228,9 +231,13 @@
       const s = await call("get_settings");
       const st = await call("status");
       hasSync = !!s.sync_repo;
-      if (hasSync) sync(true);
+      if (hasSync) { sync(true); lastAutoSync = Date.now(); }
       healthCheck(st.vault_name);
       dailyUpdateCheck();
+      // Accès d'urgence avec délai : prévenir de toute demande en cours.
+      call("delayed_requests").then((r) => {
+        for (const q of r) notify(`⚠️ ${q.login} a demandé un accès d'urgence. Pour refuser, ferme sa demande sur GitHub (Réglages › Mon code de partage).`, "error");
+      }).catch(() => {});
     })();
     const un = listen("quick-search", () => {
       view = "entries";
@@ -238,12 +245,18 @@
       setTimeout(() => searchEl?.focus(), 50);
     });
     const un2 = listen("vault-changed", load);
+    // Synchro automatique : toutes les 15 minutes, et au retour sur l'app
+    // (téléphone sorti de veille, fenêtre rouverte) si la dernière date d'il y a plus de 2 minutes.
+    const autoSync = (minMs) => { if (hasSync && Date.now() - lastAutoSync > minMs) { lastAutoSync = Date.now(); sync(true); } };
+    const syncTimer = setInterval(() => autoSync(14 * 60 * 1000), 60 * 1000);
+    const onVisible = () => { if (!document.hidden) autoSync(2 * 60 * 1000); };
+    document.addEventListener("visibilitychange", onVisible);
     // Widget ou tuile Android : ouvrir directement la recherche rapide.
     const checkAction = () => { if (!document.hidden) call("launch_action").then((a) => { if (a === "search") { welcome = false; palette = true; } }).catch(() => {}); };
     checkAction();
     document.addEventListener("visibilitychange", checkAction);
     const un3 = listen("autotype-choose", (ev) => (autotype = { ...ev.payload, query: "" }));
-    return () => { un.then((f) => f()); un2.then((f) => f()); un3.then((f) => f()); document.removeEventListener("visibilitychange", checkAction); };
+    return () => { un.then((f) => f()); un2.then((f) => f()); un3.then((f) => f()); document.removeEventListener("visibilitychange", checkAction); document.removeEventListener("visibilitychange", onVisible); clearInterval(syncTimer); };
   });
 
   $effect(() => {
@@ -355,6 +368,7 @@
       : filter.tag ? `#${filter.tag}`
       : filter.kind === "fav" ? "Favoris"
       : filter.kind === "trash" ? "Corbeille"
+      : filter.kind === "archived" ? "Archivées"
       : filter.kind === "all" ? "Tout le coffre"
       : KINDS[filter.kind]?.plural,
   );
@@ -375,10 +389,17 @@
       <span>⭐ Favoris</span><em>{list.counts.favorite ?? 0}</em>
     </button>
     {#each Object.entries(KINDS) as [k, d]}
-      <button class="nav" class:on={view === "entries" && filter.kind === k && !filter.folder} onclick={() => pick(k)}>
-        <span>{d.icon} {d.plural}</span><em>{list.counts[k] ?? 0}</em>
-      </button>
+      {#if !["wifi", "license", "document"].includes(k) || list.counts[k] || filter.kind === k}
+        <button class="nav" class:on={view === "entries" && filter.kind === k && !filter.folder} onclick={() => pick(k)}>
+          <span>{d.icon} {d.plural}</span><em>{list.counts[k] ?? 0}</em>
+        </button>
+      {/if}
     {/each}
+    {#if list.counts.archived || filter.kind === "archived"}
+      <button class="nav" class:on={view === "entries" && filter.kind === "archived"} onclick={() => pick("archived")}>
+        <span>📦 Archivées</span><em>{list.counts.archived ?? 0}</em>
+      </button>
+    {/if}
 
     <button class="nav" class:drop={dropOn === "trash"} {...dropZone("trash")} class:on={view === "entries" && filter.kind === "trash"} onclick={() => pick("trash")}>
       <span>🗑️ Corbeille</span><em>{list.counts.trash ?? 0}</em>
@@ -553,6 +574,7 @@
             <button onclick={() => bulk("favorite", "1")}>⭐ Favori</button>
             <button onclick={() => bulk("favorite", "0")}>☆ Retirer des favoris</button>
             <button onclick={() => (bulkMode = "tag")}># Tag…</button>
+            {#if filter.kind === "archived"}<button onclick={() => bulk("unarchive")}>📤 Désarchiver</button>{:else}<button onclick={() => bulk("archive")}>📦 Archiver</button>{/if}
             <button class="danger" onclick={() => bulk("trash")}>🗑 Corbeille</button>
           {/if}
           <span class="grow"></span>

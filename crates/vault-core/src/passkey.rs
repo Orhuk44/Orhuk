@@ -178,6 +178,12 @@ pub fn register(
     client_data_json: &[u8],
 ) -> Result<Registration> {
     check_client_data(client_data_json, "webauthn.create", rp_id)?;
+    new_credential(rp_id, rp_name, user_handle, user_name, user_display_name)
+}
+
+/// Crée une clé d'accès sans vérifier de clientDataJSON : l'appelant a déjà
+/// vérifié l'origine (Android : navigateur reconnu ou Digital Asset Links).
+pub fn new_credential(rp_id: &str, rp_name: &str, user_handle: &str, user_name: &str, user_display_name: &str) -> Result<Registration> {
     if B64U.decode(user_handle).map(|h| h.is_empty() || h.len() > 64).unwrap_or(true) {
         return Err(Error::Invalid("identifiant d'utilisateur invalide".into()));
     }
@@ -228,10 +234,19 @@ pub struct Assertion {
 /// Signe une demande de connexion WebAuthn.
 pub fn assert(p: &Passkey, client_data_json: &[u8]) -> Result<Assertion> {
     check_client_data(client_data_json, "webauthn.get", &p.rp_id)?;
+    assert_hash(p, &Sha256::digest(client_data_json))
+}
+
+/// Signe une demande de connexion à partir de l'empreinte SHA-256 du
+/// clientDataJSON (fournie par un navigateur Android reconnu).
+pub fn assert_hash(p: &Passkey, client_data_hash: &[u8]) -> Result<Assertion> {
+    if client_data_hash.len() != 32 {
+        return Err(Error::Invalid("empreinte clientData invalide".into()));
+    }
     let key = signing_key(p)?;
     let auth = auth_data(&p.rp_id, 0, None);
     let mut msg = auth.clone();
-    msg.extend(Sha256::digest(client_data_json));
+    msg.extend_from_slice(client_data_hash);
     let sig: Signature = key.sign(&msg);
     Ok(Assertion { authenticator_data: auth, signature: sig.to_der().as_bytes().to_vec() })
 }

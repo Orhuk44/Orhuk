@@ -16,12 +16,20 @@ pub struct Inner {
     pub autotype_target: Mutex<isize>,
     /// Coffre sélectionné (« principal » ou identifiant d'un coffre secondaire).
     pub current: Mutex<String>,
+    /// Identité personnelle qui a ouvert le coffre partagé courant (synchro
+    /// après un changement de clé). Effacée au changement de coffre.
+    pub member_identity: Mutex<Option<vault_core::pki::Identity>>,
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct VaultRef {
     pub id: String,
     pub name: String,
+    /// Dépôt et chemin de synchro (sans le jeton), pour le mode voyage.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sync_repo: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sync_path: String,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -32,7 +40,7 @@ pub struct VaultIndex {
 
 impl Default for VaultIndex {
     fn default() -> Self {
-        VaultIndex { current: "principal".into(), vaults: vec![VaultRef { id: "principal".into(), name: "Personnel".into() }] }
+        VaultIndex { current: "principal".into(), vaults: vec![VaultRef { id: "principal".into(), name: "Personnel".into(), ..Default::default() }] }
     }
 }
 
@@ -62,6 +70,7 @@ impl AppState {
             clipboard_gen: AtomicU64::new(0),
             failed_unlocks: AtomicU32::new(0),
             autotype_target: Mutex::new(0),
+            member_identity: Mutex::new(None),
         }))
     }
 }
@@ -98,6 +107,7 @@ impl Inner {
             return Err("Coffre inconnu".into());
         }
         *self.vault.lock().unwrap() = None;
+        *self.member_identity.lock().unwrap() = None;
         *self.current.lock().unwrap() = id.to_string();
         idx.current = id.to_string();
         self.save_index(&idx)
@@ -107,6 +117,14 @@ impl Inner {
         match self.current_id().as_str() {
             "principal" => self.dir.join("pin.json"),
             id => self.dir.join("coffres").join(format!("{id}.pin.json")),
+        }
+    }
+
+    /// Clés de sécurité FIDO2 (YubiKey…) qui déverrouillent ce coffre sur cet appareil.
+    pub fn seckey_path(&self) -> PathBuf {
+        match self.current_id().as_str() {
+            "principal" => self.dir.join("cles-securite.json"),
+            id => self.dir.join("coffres").join(format!("{id}.cles-securite.json")),
         }
     }
 
@@ -157,7 +175,9 @@ impl Inner {
         self.touch();
         let mut g = self.vault.lock().unwrap();
         let v = g.as_mut().ok_or_else(|| "Coffre verrouillé".to_string())?;
-        f(v)
+        let out = f(v);
+        crate::travel::note_location(self, v);
+        out
     }
 
     /// Comme `with_vault`, puis chiffre et enregistre.
@@ -168,6 +188,7 @@ impl Inner {
         let out = f(v)?;
         let enc = v.seal().map_err(|e| e.to_string())?;
         self.write_file(&enc)?;
+        crate::travel::note_location(self, v);
         drop(g);
         let _ = crate::backup::run(self, false);
         Ok(out)

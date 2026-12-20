@@ -5,11 +5,13 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 ## Fonctions
 - Coffre chiffré localement : **Argon2id** (64 Mio, 3 passes) + **XChaCha20-Poly1305**.
 - Mot de passe maître + **2FA** (code TOTP de Google Authenticator, Aegis…) au déverrouillage.
-- **Kit d'urgence** imprimable (clé de récupération), **accès d'urgence par des proches** (parts du secret, par ex. 2 sur 3), **code PIN**, **Windows Hello** sur PC et **empreinte** sur Android.
+- **Kit d'urgence** imprimable (clé de récupération), **accès d'urgence par des proches** (parts du secret, par ex. 2 sur 3), **code PIN**, **Windows Hello** ou **clé de sécurité FIDO2** (YubiKey…) sur PC et **empreinte** sur Android.
 - **Passkeys** (clés d'accès) dans le navigateur via l'extension, synchronisées avec le coffre.
-- **Coffre partagé** : un coffre dédié synchronisé sur un dépôt GitHub commun (voir Réglages › Synchronisation).
+- **Coffre partagé** : un coffre dédié synchronisé sur un dépôt GitHub commun ; chaque membre l'ouvre avec sa propre clé (code de partage X25519 + ML-KEM-768, résistant aux ordinateurs quantiques), sans mot de passe commun.
+- **Accès d'urgence avec délai** : un proche demande l'accès sur GitHub ; sans refus de ta part avant le délai choisi, GitHub Actions lui remet un texte que seule son application peut utiliser. Voir [SECURITY.md](SECURITY.md).
 - **Plusieurs coffres** (perso, travail…), chacun avec son mot de passe et sa synchro.
-- Connexions, signets, identités (pour remplir les formulaires), cartes bancaires, notes sécurisées.
+- Connexions, signets, identités (pour remplir les formulaires), cartes bancaires, notes sécurisées, réseaux Wi-Fi (avec QR code de connexion), licences logicielles, pièces d'identité.
+- **Archivage** : garde les vieux comptes sans qu'ils encombrent la recherche ni le remplissage. **Historique du générateur** : chaque mot de passe utilisé est gardé 30 jours.
 - Dossiers et sous-dossiers, tags, favoris, champs personnalisés, **pièces jointes chiffrées**, historique des mots de passe et des 10 dernières versions de chaque entrée, rappel de changement (expiration).
 - Affichage en grille ou en liste avec **logos des sites**, tri et filtres rapides, **glisser-déposer** vers les dossiers, **sélection multiple** et actions groupées, bouton « Ouvrir et remplir », recherche rapide globale **Ctrl+Maj+Espace**, **palette de commandes Ctrl+K**, **mini-fenêtre** de recherche depuis la zone de notification.
 - **Assistant de premier lancement**, messages d'erreur avec une piste pour corriger, thèmes (clair, sombre, système, OLED, contraste élevé), couleur d'accent, taille du texte, mode compact.
@@ -17,11 +19,12 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 - Générateur de mots de passe et de phrases de passe (liste de 4096 mots français).
 - Copie avec **effacement automatique du presse-papier** (et exclusion de l'historique Win+V), **verrouillage après inactivité**.
 - **Centre de sécurité** : score avec plan d'action et **« Corriger en 1 clic »** (nouveau mot de passe copié + page de changement du site ouverte), mots de passe faibles, réutilisés, anciens, et vérification des fuites (Have I Been Pwned, sans envoyer tes mots de passe), doublons avec fusion, surveillance gratuite des adresses e-mail (XposedOrNot, ou Have I Been Pwned avec ta clé), vérification automatique chaque semaine avec notification.
-- **Partage sécurisé** d'une entrée : fichier HTML chiffré à ouvrir dans n'importe quel navigateur, avec une phrase secrète transmise à part.
+- **Protection de l'identité** : alias e-mail jetables (SimpleLogin, addy.io), liste des sites où activer la 2FA (2fa.directory), alerte quand un site imite un site du coffre (hameçonnage), **mode voyage** pour retirer des coffres de l'appareil avant un passage de frontière.
+- **Partage sécurisé** d'une entrée : **lien** chiffré avec date limite (la clé reste dans le lien, la page de lecture `docs/partage` est servie par GitHub Pages : Settings › Pages › branche `main`, dossier `/docs`), ou fichier HTML chiffré avec une phrase secrète transmise à part.
 - Corbeille avec restauration, clés SSH, saisie automatique dans les applis Windows (**Ctrl+Alt+A**).
 - Verrouillage quand Windows se verrouille ou sort de veille ; icône dans la zone de notification ; lancement au démarrage (option) ; mode portable (`portable.txt` à côté de l'exe).
-- Android : balayage d'un élément pour copier (droite : mot de passe, gauche : identifiant), **widget** d'écran d'accueil (recherche, mot de passe généré, verrouillage) et **tuile des réglages rapides** ; captures d'écran bloquées dans l'app ; **remplissage automatique** dans les applications et les navigateurs (Paramètres › Remplissage automatique dans les apps), avec enregistrement des nouveaux identifiants.
-- **Import** : fichiers KeePass `.kdbx`, Chrome / Edge / Firefox, Bitwarden (CSV/JSON), KeePass / KeePassXC (CSV/XML), 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV générique. Export CSV et sauvegarde chiffrée.
+- Android : balayage d'un élément pour copier (droite : mot de passe, gauche : identifiant), **widget** d'écran d'accueil (recherche, mot de passe généré, verrouillage) et **tuile des réglages rapides** ; captures d'écran bloquées dans l'app ; **remplissage automatique** dans les applications et les navigateurs (Paramètres › Remplissage automatique dans les apps), avec enregistrement des nouveaux identifiants ; **clés d'accès (passkeys)** dans les apps et navigateurs sur Android 14+.
+- **Import** : fichiers KeePass `.kdbx`, Chrome / Edge / Firefox, Bitwarden (CSV/JSON), KeePass / KeePassXC (CSV/XML), 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV générique, format standard CXF (passkeys comprises). Export CSV, export CXF et sauvegarde chiffrée.
 - **Sauvegardes automatiques** quotidiennes dans le dossier de ton choix, restauration depuis un fichier.
 - **Agent SSH** sous Windows : `ssh` et `git` utilisent les clés SSH du coffre.
 - **Mises à jour automatiques** (version installée sur Windows) ; sur Android et avec l'exe portable, l'app prévient et ouvre la page de téléchargement.
@@ -32,6 +35,7 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 Les builds sont produits par GitHub Actions (onglet **Actions** ou **Releases**) :
 - `Coffre-fort-portable.exe` : exécutable Windows sans installation ;
 - `Coffre-fort_x.y.z_x64-setup.exe` / `.msi` : installeurs Windows ;
+- `coffre.exe` : outil en ligne de commande facultatif (`coffre get github`, `coffre run -e API_KEY=openai -- commande`), chaque session est approuvée dans l'app ;
 - `Coffre-fort.apk` : Android (autoriser l'installation depuis des sources inconnues) ;
 - `coffre-fort-extension.zip` : extension navigateur.
 
@@ -54,8 +58,8 @@ L'option se désactive dans les options de l'extension.
 ## Raccourcis clavier
 | Raccourci | Action |
 |---|---|
-| Ctrl+Maj+Espace | (partout) afficher Coffre-fort et rechercher |
-| Ctrl+Alt+A | (partout) saisie automatique dans l'application active |
+| Ctrl+Maj+Espace | (partout, modifiable) afficher Coffre-fort et rechercher |
+| Ctrl+Alt+A | (partout, modifiable) saisie automatique dans l'application active |
 | Ctrl+K | palette de commandes : chercher, puis Entrée (ouvrir), Ctrl+Entrée (copier le mot de passe), Ctrl+B, Ctrl+T, Maj+Entrée (site) |
 | Ctrl+F / Ctrl+N / Ctrl+L | rechercher / nouvelle entrée / verrouiller |
 | Ctrl+clic / Maj+clic / Ctrl+A | sélection multiple ; Suppr met la sélection à la corbeille |

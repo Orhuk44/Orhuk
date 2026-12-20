@@ -23,6 +23,7 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 zeroize = "1"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+crypto_box = { version = "0.9", features = ["seal"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 base64 = "0.22"
 minisign-verify = "0.2"
@@ -34,7 +35,8 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 rqrr = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 tauri-plugin-notification = "2"
-ssh-key = { version = "0.6", features = ["ed25519", "rsa", "p256", "encryption", "std"] }
+tauri-plugin-fs = "2"
+ssh-key = { version = "0.6", features = ["ed25519", "rsa", "p256", "encryption", "std", "getrandom"] }
 signature = "2"
 ssh-encoding = "0.2"
 
@@ -52,6 +54,6 @@ jni = "0.21"
 ndk-context = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_StationsAndDesktops", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Networking_WindowsWebServices", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_StationsAndDesktops", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_System_WinRT", "Win32_Foundation", "Win32_Security_Cryptography", "Foundation"] }
 windows-future = "0.3"

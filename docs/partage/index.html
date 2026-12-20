@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Élément partagé · Coffre-fort</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111418;color:#e6e8eb;font:15px system-ui,sans-serif}
+.card{background:#1b2027;border:1px solid #2b323c;border-radius:14px;padding:28px;width:min(460px,92vw);box-shadow:0 10px 40px #0008}
+h1{font-size:19px;margin:0 0 6px}p{color:#9aa4b1;margin:0 0 18px;line-height:1.45}
+input{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:9px;border:1px solid #39424e;background:#0f1216;color:inherit;font:inherit}
+button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:9px;background:#3d7cf5;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.row{border-top:1px solid #2b323c;padding:10px 0;display:flex;gap:10px;align-items:center}
+.row div{flex:1;min-width:0}.l{font-size:12px;color:#9aa4b1}.v{word-break:break-all;white-space:pre-wrap}
+.row button{width:auto;margin:0;padding:6px 10px;font-size:13px;background:#2b323c}
+.err{color:#ff7b72;margin-top:10px;min-height:1em}.warn{color:#f2cc60}.foot{font-size:12px;margin:16px 0 0}
+</style></head><body><div class="card" id="c">
+<h1>🔒 Élément partagé</h1>
+<p id="m">Ouverture…</p>
+</div>
+<script>
+"use strict";
+const ITER = 600000;
+const C = document.getElementById("c");
+const b64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+function el(t, c, x) { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+function fail(msg) { C.replaceChildren(el("h1", null, "🔒 Élément partagé"), el("p", "err", msg)); }
+
+const frag = location.hash.slice(1);
+// Le fragment ne quitte jamais le navigateur ; on l'efface aussi de la barre d'adresse.
+if (frag) history.replaceState(null, "", location.pathname);
+const parts = frag.split(".");
+
+async function key(pass) {
+  const linkKey = b64u(parts[3]);
+  if (parts.length < 5) return crypto.subtle.importKey("raw", linkKey, "AES-GCM", false, ["decrypt"]);
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass.trim()), "PBKDF2", false, ["deriveBits"]);
+  const pk = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: b64u(parts[4]), iterations: ITER, hash: "SHA-256" }, base, 256));
+  const both = new Uint8Array(64); both.set(linkKey); both.set(pk, 32);
+  const k = await crypto.subtle.digest("SHA-256", both);
+  return crypto.subtle.importKey("raw", k, "AES-GCM", false, ["decrypt"]);
+}
+
+async function open(pass) {
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64u(parts[1]) }, await key(pass), b64u(parts[2]));
+  const P = JSON.parse(new TextDecoder().decode(pt));
+  if (P.expires && Date.now() > P.expires) {
+    fail("Ce partage a expiré le " + new Date(P.expires).toLocaleString("fr-FR") + ". Demandez un nouveau lien à l'expéditeur.");
+    return;
+  }
+  C.replaceChildren(el("h1", null, P.title || "Élément partagé"));
+  C.append(el("p", null, P.expires ? "Valable jusqu'au " + new Date(P.expires).toLocaleString("fr-FR") + "." : "Copiez ce dont vous avez besoin puis fermez la page."));
+  for (const r of P.rows) {
+    const R = el("div", "row"), d = el("div");
+    d.append(el("div", "l", r.label));
+    const v = el("div", "v", r.secret ? "••••••••" : r.value);
+    d.append(v); R.append(d);
+    if (r.secret) {
+      const s = el("button", null, "Afficher"); s.type = "button";
+      s.addEventListener("click", () => { const h = v.textContent !== r.value; v.textContent = h ? r.value : "••••••••"; s.textContent = h ? "Masquer" : "Afficher"; });
+      R.append(s);
+    }
+    const c = el("button", null, "Copier"); c.type = "button";
+    c.addEventListener("click", async () => { await navigator.clipboard.writeText(r.value); c.textContent = "Copié"; setTimeout(() => (c.textContent = "Copier"), 1500); });
+    R.append(c); C.append(R);
+  }
+  C.append(el("p", "foot", "Déchiffré dans votre navigateur : le contenu et la clé ne sont jamais envoyés à un serveur."));
+}
+
+if (parts[0] !== "v1" || parts.length < 4) {
+  fail("Lien incomplet. Vérifiez que vous avez copié le lien en entier (avec la partie après #).");
+} else if (parts.length >= 5) {
+  C.replaceChildren(el("h1", null, "🔒 Élément partagé"), el("p", null, "Saisissez la phrase secrète qu'on vous a transmise séparément. Le déchiffrement se fait dans votre navigateur."));
+  const f = el("form"), i = el("input"), bt = el("button", null, "Afficher"), e = el("div", "err");
+  i.type = "password"; i.placeholder = "Phrase secrète"; i.autocomplete = "off"; i.autofocus = true;
+  f.append(i, bt, e); C.append(f);
+  f.addEventListener("submit", async ev => {
+    ev.preventDefault(); e.textContent = "Déchiffrement…";
+    try { await open(i.value); } catch { e.textContent = "Phrase secrète incorrecte."; }
+  });
+  i.focus();
+} else {
+  open("").catch(() => fail("Lien abîmé : le contenu ne peut pas être déchiffré."));
+}
+</script></body></html>

@@ -65,6 +65,12 @@ object L {
         "Mot de passe fort copié" to "Strong password copied",
         "Coffre verrouillé" to "Vault locked",
         "Recherche rapide dans le coffre" to "Quick vault search",
+        "Coffre-fort ne gère ici que les clés d'accès" to "Coffre-fort only handles passkeys here",
+        "Enregistrer la clé d'accès dans Coffre-fort" to "Save the passkey in Coffre-fort",
+        "Clé d'accès enregistrée dans Coffre-fort" to "Passkey saved in Coffre-fort",
+        "Navigateur non reconnu pour les clés d'accès" to "Browser not recognized for passkeys",
+        "Demande illisible" to "Unreadable request",
+        "Utiliser une clé d'accès" to "Use a passkey",
     )
 
     fun t(s: String): String = if (fr) s else en[s] ?: s

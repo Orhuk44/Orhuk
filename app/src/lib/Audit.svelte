@@ -16,6 +16,12 @@
     checking = true; breachErr = "";
     try { breaches = await call("check_breaches"); } catch (e) { breachErr = e; } finally { checking = false; }
   }
+  // Sites qui proposent la 2FA alors qu'elle n'est pas enregistrée (2fa.directory).
+  let tfa = $state(null), checkingTfa = $state(false), tfaErr = $state("");
+  async function checkTfa() {
+    checkingTfa = true; tfaErr = "";
+    try { tfa = await call("tfa_missing"); } catch (e) { tfaErr = e; } finally { checkingTfa = false; }
+  }
   let emails = $state(null), checkingMail = $state(false), mailErr = $state(""), keySet = $state(false);
   async function checkEmails() {
     checkingMail = true; mailErr = "";
@@ -160,6 +166,27 @@
             <button class="ghost grow lnk2" onclick={() => onOpen(b.id)}>{b.title}</button>
             <span class="tag" style="color:var(--danger)">vu {b.count.toLocaleString(loc())} fois</span>
             <button class="primary fixbtn" onclick={() => startFix(b.id, b.title)}>🔧 Corriger</button>
+          </div>
+        {/each}
+      {/if}
+    {/if}
+  </div>
+
+  <h3>Double authentification disponible</h3>
+  <div class="card breach">
+    <p class="muted">Liste les sites de ton coffre qui proposent un code 2FA (application d'authentification) alors que tu ne l'as pas encore enregistré. Source : la liste publique 2fa.directory, téléchargée une fois par semaine ; rien de ton coffre n'est envoyé.</p>
+    <button class="primary" onclick={checkTfa} disabled={checkingTfa}>{checkingTfa ? "Vérification…" : "Chercher les sites compatibles"}</button>
+    {#if tfaErr}<div class="error">{tfaErr}</div>{/if}
+    {#if tfa}
+      {#if tfa.length === 0}
+        <p style="color:var(--ok)">✅ Tous tes comptes compatibles ont déjà leur code 2FA.</p>
+      {:else}
+        <p>🔐 {tfa.length} compte(s) peuvent être mieux protégés : active la 2FA sur le site, puis ajoute la clé dans l'entrée (QR code).</p>
+        {#each tfa as t}
+          <div class="issue">
+            <Logo title={t.title} url={urls[t.id]} small />
+            <button class="ghost grow lnk2" onclick={() => onOpen(t.id)}>{t.title}</button>
+            {#if t.documentation}<a class="tag" href={t.documentation} target="_blank" rel="noreferrer">Comment l'activer ↗</a>{/if}
           </div>
         {/each}
       {/if}

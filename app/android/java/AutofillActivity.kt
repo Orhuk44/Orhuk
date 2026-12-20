@@ -54,6 +54,7 @@ class AutofillActivity : AppCompatActivity() {
         const val EXTRA_PASS_ID = "coffre.pass"
         const val MODE_FILL = "fill"
         const val MODE_SAVE = "save"
+        const val MODE_PASSKEY = "passkey"
 
         /** Identifiant à enregistrer (gardé en mémoire seulement, jamais dans l'intent). */
         @Volatile
@@ -77,6 +78,7 @@ class AutofillActivity : AppCompatActivity() {
     private var userId: AutofillId? = null
     private var passId: AutofillId? = null
     private var bioTried = false
+    private var unlockedHere = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,6 +121,8 @@ class AutofillActivity : AppCompatActivity() {
         }
         if (!status.optBoolean("unlocked")) {
             showUnlock(status)
+        } else if (mode == MODE_PASSKEY) {
+            if (unlockedHere || intent.getStringExtra(CoffreCredentialService.EXTRA_PK) == CoffreCredentialService.PK_UNLOCK) finishPasskey() else verifyThenPasskey()
         } else if (mode == MODE_SAVE) {
             doSave()
         } else {
@@ -176,7 +180,7 @@ class AutofillActivity : AppCompatActivity() {
                 e.message ?: L.t("Erreur")
             }
             runOnUiThread {
-                if (msg == null) refresh() else {
+                if (msg == null) { unlockedHere = true; refresh() } else {
                     error.text = msg
                     error.setTextColor(danger)
                 }
@@ -219,6 +223,48 @@ class AutofillActivity : AppCompatActivity() {
         } catch (e: Exception) {
             error.text = L.t("Empreinte indisponible : utilise le mot de passe") + " (${e.message ?: e.javaClass.simpleName})"
         }
+    }
+
+    // ---------- Clés d'accès (Android 14+) ----------
+
+    /** Coffre déjà ouvert : confirmer la présence (empreinte ou verrou de l'écran). */
+    private fun verifyThenPasskey() {
+        if (Build.VERSION.SDK_INT < 34) { cancel(); return }
+        root.removeAllViews()
+        header(L.t("Utiliser une clé d'accès"))
+        val error = text("", 14f, danger)
+        root.addView(error)
+        root.addView(button(L.t("Annuler"), false) { cancel() })
+        val auth = androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        if (androidx.biometric.BiometricManager.from(this).canAuthenticate(auth) != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
+            // Pas de verrou d'écran : le choix dans la liste vaut confirmation.
+            finishPasskey(); return
+        }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { finishPasskey() }
+            override fun onAuthenticationError(code: Int, msg: CharSequence) {
+                if (code == BiometricPrompt.ERROR_USER_CANCELED || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON) cancel() else error.text = msg
+            }
+        })
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Coffre-fort")
+                .setSubtitle(L.t("Utiliser une clé d'accès"))
+                .setAllowedAuthenticators(auth)
+                .build()
+        )
+    }
+
+    private fun finishPasskey() {
+        if (Build.VERSION.SDK_INT < 34) { cancel(); return }
+        root.removeAllViews()
+        header(L.t("Vérification…"))
+        Thread {
+            val res = try { PasskeyFlow.complete(this, intent) } catch (e: Exception) { null }
+            runOnUiThread {
+                if (res == null) cancel() else { setResult(Activity.RESULT_OK, res); finish() }
+            }
+        }.start()
     }
 
     // ---------- Choix de l'identifiant ----------

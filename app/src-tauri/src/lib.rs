@@ -1,6 +1,7 @@
 //! Application Coffre-fort (Windows et Android).
 
 mod autofill;
+mod android_passkey;
 mod autoupdate;
 mod autotype;
 mod commands;
@@ -14,6 +15,14 @@ mod share;
 mod sshagent;
 mod sync;
 mod ux;
+mod prefs;
+mod diag;
+mod files;
+mod travel;
+mod identity;
+mod securitykey;
+mod cli;
+mod sharing;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -24,7 +33,8 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_fs::init());
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -42,15 +52,17 @@ pub fn run() {
             autoupdate::cleanup_old_exe();
             let dir = data_dir(app)?;
             std::fs::create_dir_all(&dir)?;
+            diag::init(&dir);
             let state = AppState::shared(dir);
             app.manage(state.clone());
             start_auto_lock(app.handle().clone(), state.clone());
             #[cfg(desktop)]
             {
                 sshagent::autostart(state.clone(), app.handle().clone());
-                bridge::start(state, app.handle().clone());
-                register_global_shortcut(app)?;
+                bridge::start(state.clone(), app.handle().clone());
+                hotkeys::register(app)?;
                 build_tray(app)?;
+                close_to_tray(app, state.clone());
             }
             Ok(())
         })
@@ -78,6 +90,7 @@ pub fn run() {
             commands::check_email_breaches,
             commands::set_hibp_key,
             share::share_entry,
+            share::share_link,
             commands::open_releases,
             commands::import_kdbx,
             autoupdate::update_info,
@@ -88,6 +101,25 @@ pub fn run() {
             backup::backup_now,
             sync::restore_file,
             autofill::autofill_status,
+            sharing::identity_info,
+            sharing::identity_fingerprint,
+            sharing::sharing_status,
+            sharing::member_add,
+            sharing::member_remove,
+            sharing::vault_open_with_identity,
+            sharing::delayed_add,
+            sharing::delayed_remove,
+            sharing::delayed_requests,
+            sharing::delayed_open,
+            sharing::shared_join,
+            cli::cli_status,
+            cli::cli_revoke,
+            cli::cli_log_clear,
+            securitykey::seckey_status,
+            securitykey::seckey_add,
+            securitykey::seckey_remove,
+            securitykey::unlock_seckey,
+            autofill::passkey_provider_settings,
             autofill::autofill_settings,
             autofill::autofill_browsers,
             autofill::autofill_browser_open,
@@ -102,11 +134,16 @@ pub fn run() {
             commands::copy_text,
             commands::generate_password,
             commands::generate_passphrase,
+            commands::gen_history,
+            commands::gen_remember,
+            commands::gen_history_clear,
+            commands::wifi_qr,
             commands::password_strength,
             commands::run_audit,
             commands::import_file,
             commands::import_text,
             commands::export_csv,
+            commands::export_cxf,
             commands::export_backup,
             commands::get_settings,
             commands::set_timers,
@@ -148,38 +185,172 @@ pub fn run() {
             ux::fix_begin,
             ux::fix_commit,
             ux::launch_action,
+            prefs::prefs_get,
+            prefs::prefs_set,
+            shortcuts_set,
+            travel::travel_status,
+            travel::travel_enable,
+            travel::travel_restore,
+            identity::alias_settings_get,
+            identity::alias_settings_set,
+            identity::alias_create,
+            identity::tfa_missing,
+            identity::ssh_generate,
+            diag::diag_log,
+            diag::diag_get,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Coffre-fort");
 }
 
-/// Ctrl+Maj+Espace : affiche la fenêtre et ouvre la recherche rapide.
+/// Raccourcis globaux (personnalisables dans les Réglages) :
+/// recherche rapide (Ctrl+Maj+Espace) et saisie automatique (Ctrl+Alt+A).
 #[cfg(desktop)]
-fn register_global_shortcut(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-    let quick = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    let autotype = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyA);
-    app.handle().plugin(
-        tauri_plugin_global_shortcut::Builder::new()
-            .with_handler(move |app, shortcut, event| {
-                if shortcut == &quick && event.state() == ShortcutState::Pressed {
-                    if let Some(w) = app.get_webview_window("main") {
-                        let _ = w.unminimize();
-                        let _ = w.show();
-                        let _ = w.set_focus();
+pub mod hotkeys {
+    use super::*;
+    use std::str::FromStr;
+    use std::sync::Mutex;
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+    pub const QUICK_DEFAULT: &str = "Ctrl+Shift+Space";
+    pub const AUTOTYPE_DEFAULT: &str = "Ctrl+Alt+A";
+    static CURRENT: Mutex<Option<(Shortcut, Shortcut)>> = Mutex::new(None);
+
+    pub fn parse(text: &str) -> Result<Shortcut, String> {
+        let s = Shortcut::from_str(text.trim()).map_err(|_| format!("Raccourci invalide : « {text} » (exemple : Ctrl+Shift+Space)"))?;
+        if s.mods.is_empty() {
+            return Err("Le raccourci doit contenir Ctrl, Alt, Maj ou Win".into());
+        }
+        Ok(s)
+    }
+
+    pub fn register(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+        app.handle().plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
                     }
-                    let _ = app.emit("quick-search", ());
-                }
-                if shortcut == &autotype && event.state() == ShortcutState::Pressed {
-                    autotype::on_hotkey(app);
-                }
-            })
-            .build(),
-    )?;
-    // Si le raccourci est déjà pris par une autre appli, on continue sans lui.
-    let _ = app.global_shortcut().register(quick);
-    let _ = app.global_shortcut().register(autotype);
-    Ok(())
+                    let Some((quick, autotype)) = *CURRENT.lock().unwrap() else { return };
+                    if shortcut == &quick {
+                        super::show_main(app);
+                        let _ = app.emit("quick-search", ());
+                    } else if shortcut == &autotype {
+                        autotype::on_hotkey(app);
+                    }
+                })
+                .build(),
+        )?;
+        let p = prefs::load(&app.state::<AppState>().0);
+        let quick = parse(&p.quick_shortcut).or_else(|_| parse(QUICK_DEFAULT))?;
+        let autotype = parse(&p.autotype_shortcut).or_else(|_| parse(AUTOTYPE_DEFAULT))?;
+        apply(app.handle(), quick, autotype);
+        Ok(())
+    }
+
+    /// Remplace les raccourcis enregistrés. Si l'un est déjà pris par une autre
+    /// appli, on continue sans lui.
+    pub fn apply(app: &tauri::AppHandle, quick: Shortcut, autotype: Shortcut) -> Vec<String> {
+        let gs = app.global_shortcut();
+        if let Some((q, a)) = CURRENT.lock().unwrap().take() {
+            let _ = gs.unregister(q);
+            let _ = gs.unregister(a);
+        }
+        let mut busy = Vec::new();
+        if gs.register(quick).is_err() {
+            busy.push(quick.into_string());
+        }
+        if gs.register(autotype).is_err() {
+            busy.push(autotype.into_string());
+        }
+        *CURRENT.lock().unwrap() = Some((quick, autotype));
+        busy
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn parses_captured_shortcuts() {
+            assert_eq!(super::parse("Ctrl+Shift+Space").unwrap(), super::parse(super::QUICK_DEFAULT).unwrap());
+            assert!(super::parse("Ctrl+Alt+A").is_ok());
+            assert!(super::parse("Alt+Shift+F5").is_ok());
+            assert!(super::parse("Super+Digit1").is_ok() || super::parse("Super+1").is_ok());
+            assert!(super::parse("A").is_err(), "sans modificateur");
+            assert!(super::parse("Ctrl+Banane").is_err());
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct ShortcutsInfo {
+    pub quick: String,
+    pub autotype: String,
+    pub busy: Vec<String>,
+}
+
+/// Change les raccourcis globaux (vide = valeur par défaut).
+#[tauri::command]
+fn shortcuts_set(app: tauri::AppHandle, state: tauri::State<AppState>, quick: String, autotype: String) -> Result<ShortcutsInfo, String> {
+    #[cfg(desktop)]
+    {
+        let quick = if quick.trim().is_empty() { hotkeys::QUICK_DEFAULT.to_string() } else { quick.trim().to_string() };
+        let autotype = if autotype.trim().is_empty() { hotkeys::AUTOTYPE_DEFAULT.to_string() } else { autotype.trim().to_string() };
+        let (q, a) = (hotkeys::parse(&quick)?, hotkeys::parse(&autotype)?);
+        if q == a {
+            return Err("Les deux raccourcis doivent être différents".into());
+        }
+        let busy = hotkeys::apply(&app, q, a);
+        let mut p = prefs::load(&state.0);
+        p.quick_shortcut = quick.clone();
+        p.autotype_shortcut = autotype.clone();
+        prefs::store(&state.0, &p)?;
+        Ok(ShortcutsInfo { quick, autotype, busy })
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, state, quick, autotype);
+        Err("Indisponible sur mobile".into())
+    }
+}
+
+/// La croix range l'app dans la zone de notification (l'extension continue
+/// de fonctionner) ; « Quitter » reste dans le menu de l'icône.
+#[cfg(desktop)]
+fn close_to_tray(app: &mut tauri::App, state: AppState) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    let w2 = w.clone();
+    let handle = app.handle().clone();
+    w.on_window_event(move |ev| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+            let mut p = prefs::load(&state.0);
+            if !p.close_to_tray {
+                return;
+            }
+            api.prevent_close();
+            let _ = w2.hide();
+            if !p.close_hint_shown {
+                use tauri_plugin_notification::NotificationExt;
+                let _ = handle
+                    .notification()
+                    .builder()
+                    .title("Coffre-fort reste ouvert")
+                    .body("Il continue de remplir tes mots de passe depuis la zone de notification. Pour le fermer vraiment : clic droit sur l'icône › Quitter.")
+                    .show();
+                p.close_hint_shown = true;
+                let _ = prefs::store(&state.0, &p);
+            }
+        }
+    });
+}
+
+/// Affiche la fenêtre principale au premier plan.
+#[cfg(desktop)]
+pub fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
 }
 
 /// Verrouille le coffre après la durée d'inactivité réglée.
