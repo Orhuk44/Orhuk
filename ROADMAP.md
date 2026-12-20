@@ -96,7 +96,7 @@ Inspirée des nouveautés 2025-2026 de Bitwarden, 1Password, Proton Pass, KeePas
 - ✅ 2.2 Toujours disponible : la croix range l'app dans la zone de notification (option), démarrage avec Windows proposé dans l'assistant, l'extension ouvre la fenêtre de déverrouillage quand le coffre est verrouillé, synchro automatique toutes les 15 minutes et au retour sur l'app, export et partage depuis le téléphone, sauvegardes relues après écriture, journal de diagnostic
 - ✅ 2.3 Organisation : archivage (caché de la recherche et du remplissage), historique du générateur (30 jours, synchronisé), alerte d'entrée incomplète, aperçu des images et PDF joints, types Wi-Fi (avec QR code de connexion) / licence / pièce d'identité, raccourcis globaux personnalisables, fichier-clé KeePass
 - ✅ 2.4 Remplissage précis : règles de mot de passe par site (attribut passwordrules, liste publique d'Apple, limites du champ), formulaires dans les cadres du même site, fenêtres HTTP Basic Auth, identités et cartes remplies dans le seul formulaire choisi, comptes avec clé d'accès en premier, code 2FA copié après remplissage (option), enregistrer un compte tapé depuis le menu
-- ⬜ 2.5 Identité : alias e-mail (SimpleLogin, addy.io), sites proposant la 2FA (2fa.directory), alerte anti-hameçonnage, génération de clés SSH, mode voyage
+- ✅ 2.5 Identité : alias e-mail (SimpleLogin, addy.io) dans l'éditeur et l'extension, sites proposant la 2FA (2fa.directory) dans le centre de sécurité, alerte anti-hameçonnage dans l'extension (site qui imite un site du coffre : lettres échangées, cyrillique, faute de frappe), génération de clés SSH Ed25519, mode voyage (coffres synchronisés retirés de l'appareil puis récupérés depuis GitHub)
 - ⬜ 2.6 Import/export FIDO CXF, passkeys Android (Credential Manager)
 - ⬜ 2.7 Déverrouillage par clé de sécurité FIDO2 (YubiKey, hmac-secret) sur Windows
 - ⬜ 2.8 Partage par lien (page statique, clé dans le #, expiration)
@@ -105,9 +105,9 @@ Inspirée des nouveautés 2025-2026 de Bitwarden, 1Password, Proton Pass, KeePas
 - Plus tard, à la demande : mise à jour automatique de l'extension
 
 ## Nouvelles idées (recherche de décembre 2026)
-- ⬜ Sites qui proposent la 2FA alors que tu ne l'as pas activée (liste publique 2fa.directory)
-- ⬜ Alias e-mail à l'inscription (SimpleLogin ou addy.io, avec ta clé) pour ne jamais donner ta vraie adresse
-- ⬜ Mode voyage : cacher certains coffres de l'appareil le temps d'un passage de frontière
+- ✅ (2.5) Sites qui proposent la 2FA alors que tu ne l'as pas activée (liste publique 2fa.directory)
+- ✅ (2.5) Alias e-mail à l'inscription (SimpleLogin ou addy.io, avec ta clé) pour ne jamais donner ta vraie adresse
+- ✅ (2.5) Mode voyage : cacher certains coffres de l'appareil le temps d'un passage de frontière
 - ✅ (2.4) Règles de mot de passe par site (longueur maximale, caractères refusés) reconnues automatiquement
 
 ## Sécurité à long terme

@@ -27,6 +27,14 @@
 
   let desktop = $state(true);
   onMount(async () => (desktop = await call("is_desktop")));
+  // Retour du mode voyage : dépôt et chemin déjà connus.
+  onMount(() => {
+    try {
+      const r = JSON.parse(localStorage.getItem("restaurer") || "null");
+      if (r?.repo) { repo = r.repo; path = r.path || "coffre.cfv"; mode = "restore"; }
+      localStorage.removeItem("restaurer");
+    } catch {}
+  });
   function applyTransfer(text) {
     try {
       const j = JSON.parse(text);

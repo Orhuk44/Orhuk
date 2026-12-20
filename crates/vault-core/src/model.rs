@@ -306,6 +306,40 @@ impl Entry {
 
 /// Domaine enregistrable (eTLD+1) : `mail.google.co.uk` → `google.co.uk`.
 /// `None` pour une adresse IP, un nom local ou un suffixe public seul (`github.io`).
+/// Domaine en Unicode (`xn--pypal-4ve.com` → `pаypal.com`).
+fn unicode_host(host: &str) -> String {
+    let (u, r) = idna::domain_to_unicode(host);
+    if r.is_ok() { u } else { host.to_string() }
+}
+
+/// Forme « squelette » d'un nom : caractères qui se ressemblent ramenés à un seul.
+fn skeleton(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        let m = match c {
+            'а' => 'a', 'е' | 'ё' => 'e', 'о' | 'ο' | '0' => 'o', 'р' | 'ρ' => 'p', 'с' | 'ϲ' => 'c', 'у' => 'y', 'х' => 'x',
+            'і' | 'ı' | '1' | 'l' | '|' | 'ӏ' => 'l', 'ј' => 'j', 'ѕ' => 's', 'ԁ' => 'd', 'ɡ' => 'g', 'һ' => 'h', 'к' => 'k',
+            'м' => 'm', 'т' => 't', 'в' => 'b', 'н' => 'h', '5' => 's', '3' => 'e', '-' | '_' => continue,
+            c => c,
+        };
+        out.push(m);
+    }
+    out.replace("rn", "m").replace("vv", "w").replace("cl", "d")
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur.push((prev[j] + usize::from(ca != *cb)).min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
 pub fn registrable(host: &str) -> Option<String> {
     if host.parse::<std::net::IpAddr>().is_ok() || !host.contains('.') {
         return None;
@@ -356,6 +390,19 @@ pub struct Settings {
     /// Accès d'urgence par des proches (parts du secret distribuées).
     #[serde(default)]
     pub emergency: Option<EmergencyInfo>,
+    /// Service d'alias e-mail (SimpleLogin ou addy.io) et sa clé.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<AliasSettings>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AliasSettings {
+    /// « simplelogin » ou « addy ».
+    pub provider: String,
+    pub api_key: String,
+    /// Domaine des alias (addy.io), facultatif.
+    #[serde(default)]
+    pub domain: String,
 }
 
 /// Description du partage d'accès d'urgence (le secret lui-même n'est pas gardé).
@@ -370,7 +417,7 @@ pub struct EmergencyInfo {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { auto_lock_secs: 300, clipboard_clear_secs: 20, unlock_totp_secret: None, sync: None, hibp_api_key: None, emergency: None }
+        Settings { auto_lock_secs: 300, clipboard_clear_secs: 20, unlock_totp_secret: None, sync: None, hibp_api_key: None, emergency: None, alias: None }
     }
 }
 
@@ -477,6 +524,28 @@ impl VaultData {
     /// Entrées actives (hors corbeille).
     pub fn active(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter().filter(|e| e.trashed.is_none())
+    }
+
+    /// Site du coffre dont `host` est une imitation probable (hameçonnage) :
+    /// `paypa1.com`, `rnicrosoft.com`, lettres cyrilliques… `None` si le site
+    /// est connu du coffre ou ne ressemble à rien.
+    pub fn lookalike(&self, host: &str) -> Option<String> {
+        let host = host.trim_start_matches("www.").to_lowercase();
+        let page = registrable(&host).unwrap_or_else(|| host.clone());
+        let mut known: Vec<String> = self.fillable().filter(|e| e.kind == EntryKind::Login).flat_map(|e| e.domains()).filter_map(|d| registrable(&d).or(Some(d))).collect();
+        known.sort();
+        known.dedup();
+        if known.contains(&page) {
+            return None;
+        }
+        let label = |d: &str| d.split('.').next().unwrap_or("").to_string();
+        let page_label = label(&unicode_host(&page));
+        let page_sk = skeleton(&page_label);
+        known.into_iter().find(|k| {
+            let kl = label(k);
+            // Même nom sous une autre extension (amazon.fr / amazon.com) : pas une imitation.
+            kl != page_label && kl.chars().count() >= 4 && (skeleton(&kl) == page_sk || (page_label.chars().count() >= 5 && levenshtein(&kl, &page_label) == 1))
+        })
     }
 
     /// Entrées proposées au remplissage (ni à la corbeille, ni archivées).
@@ -812,5 +881,37 @@ mod tests_v23 {
             let kind: EntryKind = serde_json::from_str(&format!("\"{k}\"")).unwrap();
             assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{k}\""));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_lookalike {
+    use super::*;
+
+    fn vault() -> VaultData {
+        let mut v = VaultData::default();
+        for u in ["https://www.paypal.com", "https://login.microsoftonline.com", "https://github.com"] {
+            v.add(EntryInput { title: u.into(), urls: vec![u.into()], ..Default::default() });
+        }
+        v
+    }
+
+    #[test]
+    fn detects_imitations() {
+        let v = vault();
+        assert_eq!(v.lookalike("paypa1.com").as_deref(), Some("paypal.com"));
+        assert_eq!(v.lookalike("www.paypall.com").as_deref(), Some("paypal.com"));
+        assert_eq!(v.lookalike("xn--pypal-4ve.com").as_deref(), Some("paypal.com"), "a cyrillique");
+        assert_eq!(v.lookalike("githuh.com").as_deref(), Some("github.com"));
+    }
+
+    #[test]
+    fn ignores_known_and_unrelated() {
+        let v = vault();
+        assert_eq!(v.lookalike("www.paypal.com"), None);
+        assert_eq!(v.lookalike("api.github.com"), None);
+        assert_eq!(v.lookalike("leboncoin.fr"), None);
+        assert_eq!(v.lookalike("gitlab.com"), None);
+        assert_eq!(v.lookalike("paypal.fr"), None, "même nom, autre extension");
     }
 }

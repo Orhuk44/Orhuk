@@ -1034,7 +1034,7 @@ pub fn vault_add(state: State<AppState>, name: String) -> R<String> {
     }
     let mut idx = state.0.index();
     let id = Uuid::new_v4().simple().to_string()[..12].to_string();
-    idx.vaults.push(crate::state::VaultRef { id: id.clone(), name });
+    idx.vaults.push(crate::state::VaultRef { id: id.clone(), name, ..Default::default() });
     state.0.save_index(&idx)?;
     state.0.select(&id)?;
     Ok(id)

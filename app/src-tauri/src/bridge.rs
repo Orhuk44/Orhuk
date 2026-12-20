@@ -117,6 +117,21 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
     if path == "/show" {
         return (200, json!({"ok": true}));
     }
+    // Alias e-mail pour une inscription (SimpleLogin ou addy.io).
+    if path == "/alias" {
+        let cfg = match crate::identity::alias_config(s) {
+            Ok(c) => c,
+            Err(e) => return (400, json!({"error": e})),
+        };
+        let site = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+        return match tauri::async_runtime::block_on(crate::identity::create_alias(cfg, site)) {
+            Ok(a) => (200, json!({"alias": a})),
+            Err(e) => (400, json!({"error": e})),
+        };
+    }
+    if path == "/alias-status" {
+        return (200, json!({"configured": crate::identity::alias_config(s).is_ok()}));
+    }
     if path == "/save" {
         return save_login(s, &body);
     }
@@ -179,7 +194,9 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
                 .into_iter()
                 .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "has_totp": e.totp.is_some(), "has_passkey": !e.passkeys.is_empty()}))
                 .collect();
-            (200, json!({"locked": false, "host": host, "logins": list}))
+            // Aucun compte ici, mais le site ressemble à un site du coffre : hameçonnage probable.
+            let lookalike = if list.is_empty() { v.data.lookalike(&host) } else { None };
+            (200, json!({"locked": false, "host": host, "logins": list, "lookalike": lookalike, "alias": v.data.settings.alias.is_some()}))
         }
         // Recherche dans tout le coffre (fenêtre de l'extension uniquement).
         "/search" => {

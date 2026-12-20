@@ -90,6 +90,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const res = await call("/logins", { url, strict: true });
           return reply({ ...res, autofill, offerSave });
         }
+        case "alias":
+          return reply(await call("/alias", { url }));
         case "unlock":
           return reply(await call("/show"));
         case "status":

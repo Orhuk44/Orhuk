@@ -18,10 +18,15 @@ pub struct Inner {
     pub current: Mutex<String>,
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct VaultRef {
     pub id: String,
     pub name: String,
+    /// Dépôt et chemin de synchro (sans le jeton), pour le mode voyage.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sync_repo: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sync_path: String,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -32,7 +37,7 @@ pub struct VaultIndex {
 
 impl Default for VaultIndex {
     fn default() -> Self {
-        VaultIndex { current: "principal".into(), vaults: vec![VaultRef { id: "principal".into(), name: "Personnel".into() }] }
+        VaultIndex { current: "principal".into(), vaults: vec![VaultRef { id: "principal".into(), name: "Personnel".into(), ..Default::default() }] }
     }
 }
 
@@ -157,7 +162,9 @@ impl Inner {
         self.touch();
         let mut g = self.vault.lock().unwrap();
         let v = g.as_mut().ok_or_else(|| "Coffre verrouillé".to_string())?;
-        f(v)
+        let out = f(v);
+        crate::travel::note_location(self, v);
+        out
     }
 
     /// Comme `with_vault`, puis chiffre et enregistre.
@@ -168,6 +175,7 @@ impl Inner {
         let out = f(v)?;
         let enc = v.seal().map_err(|e| e.to_string())?;
         self.write_file(&enc)?;
+        crate::travel::note_location(self, v);
         drop(g);
         let _ = crate::backup::run(self, false);
         Ok(out)

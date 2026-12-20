@@ -18,6 +18,7 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 - Générateur de mots de passe et de phrases de passe (liste de 4096 mots français).
 - Copie avec **effacement automatique du presse-papier** (et exclusion de l'historique Win+V), **verrouillage après inactivité**.
 - **Centre de sécurité** : score avec plan d'action et **« Corriger en 1 clic »** (nouveau mot de passe copié + page de changement du site ouverte), mots de passe faibles, réutilisés, anciens, et vérification des fuites (Have I Been Pwned, sans envoyer tes mots de passe), doublons avec fusion, surveillance gratuite des adresses e-mail (XposedOrNot, ou Have I Been Pwned avec ta clé), vérification automatique chaque semaine avec notification.
+- **Protection de l'identité** : alias e-mail jetables (SimpleLogin, addy.io), liste des sites où activer la 2FA (2fa.directory), alerte quand un site imite un site du coffre (hameçonnage), **mode voyage** pour retirer des coffres de l'appareil avant un passage de frontière.
 - **Partage sécurisé** d'une entrée : fichier HTML chiffré à ouvrir dans n'importe quel navigateur, avec une phrase secrète transmise à part.
 - Corbeille avec restauration, clés SSH, saisie automatique dans les applis Windows (**Ctrl+Alt+A**).
 - Verrouillage quand Windows se verrouille ou sort de veille ; icône dans la zone de notification ; lancement au démarrage (option) ; mode portable (`portable.txt` à côté de l'exe).

@@ -17,6 +17,8 @@ mod ux;
 mod prefs;
 mod diag;
 mod files;
+mod travel;
+mod identity;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -159,6 +161,14 @@ pub fn run() {
             prefs::prefs_get,
             prefs::prefs_set,
             shortcuts_set,
+            travel::travel_status,
+            travel::travel_enable,
+            travel::travel_restore,
+            identity::alias_settings_get,
+            identity::alias_settings_set,
+            identity::alias_create,
+            identity::tfa_missing,
+            identity::ssh_generate,
             diag::diag_log,
             diag::diag_get,
         ])

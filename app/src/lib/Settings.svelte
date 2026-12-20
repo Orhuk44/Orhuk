@@ -183,6 +183,40 @@
     kdbx.keyfile = btoa(bin);
     kdbx.keyfileName = file.name;
   }
+  // Alias e-mail (SimpleLogin / addy.io).
+  let alias = $state({ provider: "simplelogin", domain: "", configured: false, key: "" });
+  onMount(async () => { try { const a = await call("alias_settings_get"); alias = { ...a, key: "" }; } catch {} });
+  async function saveAlias(e) {
+    e.preventDefault();
+    try {
+      await call("alias_settings_set", { provider: alias.provider, apiKey: alias.key, domain: alias.domain });
+      const a = await call("alias_settings_get"); alias = { ...a, key: "" };
+      notify(alias.configured ? "Service d'alias enregistré (clé chiffrée dans le coffre)" : "Alias e-mail désactivés");
+    } catch (err) { notify(err, "error"); }
+  }
+  async function testAlias() {
+    try { const a = await call("alias_create", { site: "test.coffre-fort" }); notify(`Alias de test créé : ${a}`); } catch (err) { notify(err, "error"); }
+  }
+  // Mode voyage.
+  let travel = $state(null), keepTravel = $state([]);
+  async function loadTravel() {
+    try { travel = await call("travel_status"); keepTravel = travel.vaults.filter((v) => !v.synced).map((v) => v.id); } catch {}
+  }
+  onMount(loadTravel);
+  async function startTravel() {
+    const hide = travel.vaults.filter((v) => v.id !== "principal" && !keepTravel.includes(v.id));
+    if (!hide.length) return notify("Décoche au moins un coffre à cacher", "error");
+    if (!(await ask(`Retirer de cet appareil : ${hide.map((v) => v.name).join(", ")} ? Ils seront récupérés depuis GitHub au retour (jeton et mot de passe demandés).`, { title: "Mode voyage", kind: "warning", okLabel: "Activer", cancelLabel: "Annuler" }))) return;
+    try { travel = await call("travel_enable", { keep: keepTravel }); notify("Mode voyage activé"); onChanged?.(); } catch (err) { notify(err, "error"); }
+  }
+  async function restoreTravel(h) {
+    try {
+      await call("travel_restore", { id: h.id });
+      localStorage.setItem("restaurer", JSON.stringify({ repo: h.repo, path: h.path }));
+      notify(`« ${h.name} » est de retour dans la liste : récupère-le depuis GitHub`);
+      location.reload();
+    } catch (err) { notify(err, "error"); }
+  }
   // Raccourcis globaux personnalisables.
   let keys = $state({ quick: "Ctrl+Shift+Space", autotype: "Ctrl+Alt+A" });
   onMount(async () => {
@@ -326,6 +360,47 @@
       <button onclick={saveHibp}>Enregistrer</button>
     </div>
   </section>
+
+  <section class="card" id="r-alias">
+    <h3>Alias e-mail</h3>
+    <p class="muted">À l'inscription sur un site, l'extension peut créer une adresse jetable qui transfère vers ta vraie boîte : en cas de fuite ou de spam, tu supprimes l'alias. Il faut un compte gratuit SimpleLogin ou addy.io et sa clé API.</p>
+    <form onsubmit={saveAlias}>
+      <label for="al-p">Service</label>
+      <select id="al-p" bind:value={alias.provider}>
+        <option value="simplelogin">SimpleLogin (simplelogin.io › API Keys)</option>
+        <option value="addy">addy.io (Paramètres › API)</option>
+        <option value="">Aucun (désactivé)</option>
+      </select>
+      {#if alias.provider}
+        <label for="al-k">Clé API</label>
+        <input id="al-k" type="password" autocomplete="off" bind:value={alias.key} placeholder={alias.configured ? "Clé enregistrée — laisser vide pour la garder" : "Colle la clé API"} />
+        {#if alias.provider === "addy"}
+          <label for="al-d">Domaine des alias (facultatif, ex. anonaddy.me ou ton domaine)</label>
+          <input id="al-d" bind:value={alias.domain} placeholder="anonaddy.me" />
+        {/if}
+      {/if}
+      <div class="row" style="margin-top:10px"><button class="primary">Enregistrer</button>{#if alias.configured}<button type="button" class="ghost" onclick={testAlias}>Créer un alias de test</button>{/if}</div>
+    </form>
+  </section>
+
+  {#if travel && (travel.vaults.length > 1 || travel.active)}
+    <section class="card" id="r-voyage">
+      <h3>Mode voyage {travel.active ? "· activé" : ""}</h3>
+      <p class="muted">Avant un passage de frontière, retire de l'appareil les coffres sensibles : leur fichier est effacé, ils restent sur GitHub. Au retour, récupère-les avec ton jeton et leur mot de passe. Seuls les coffres synchronisés peuvent être cachés ; le coffre principal reste toujours.</p>
+      {#if travel.active}
+        <p><b>Coffres cachés :</b></p>
+        {#each travel.hidden as h}
+          <div class="row"><span class="grow">🧳 {h.name} <span class="muted small">({h.repo})</span></span><button onclick={() => restoreTravel(h)}>Récupérer</button></div>
+        {/each}
+      {/if}
+      {#each travel.vaults.filter((v) => v.id !== "principal") as v}
+        <label class="check"><input type="checkbox" value={v.id} bind:group={keepTravel} disabled={!v.synced} /> Garder « {v.name} » en voyage {v.synced ? "" : "(pas synchronisé : reste sur l'appareil)"}</label>
+      {/each}
+      {#if travel.vaults.some((v) => v.id !== "principal" && v.synced)}
+        <button class="primary" style="margin-top:10px" onclick={startTravel}>🧳 Activer le mode voyage</button>
+      {/if}
+    </section>
+  {/if}
 
   <section class="card" id="r-apparence">
     <h3>Apparence</h3>

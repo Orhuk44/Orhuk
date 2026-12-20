@@ -143,6 +143,8 @@
       if (cache.locked) return [lockedItem()];
       if (cache.error) return [];
       const logins = cache.logins || [];
+      // Site inconnu qui ressemble à un site du coffre : avertir avant toute saisie.
+      if (cache.lookalike && (kind === "pw" || kind === "user")) out.push(warnItem(cache.lookalike));
       if (kind === "otp") {
         for (const l of logins.filter((l) => l.has_totp))
           out.push(item(`🔢 Code 2FA · ${l.title}`, l.username, async (t) => {
@@ -164,6 +166,12 @@
           const all = [...document.querySelectorAll('input[type="password"]')].filter(visible);
           const targets = kind === "newpw" ? all.filter((i) => kindOf(i) === "newpw" || i === t) : [t];
           for (const i of targets.length ? targets : [t]) setValue(i, r.password);
+        }));
+      // Inscription : proposer une adresse e-mail jetable (alias) pour ce site.
+      if (kind === "user" && cache.alias && !logins.length && (el.type === "email" || /mail/.test(hintOf(el))))
+        out.push(item("✉️ Créer un alias e-mail pour ce site", "Ta vraie adresse reste cachée (SimpleLogin / addy.io)", async (t) => {
+          const r = await send({ type: "alias" });
+          if (r.alias) { setValue(t, r.alias); toast(`Alias créé : ${r.alias}`); } else toast(r.error || "Alias impossible");
         }));
       const saveIt = saveTypedItem(logins);
       if (saveIt) out.push(saveIt);
@@ -218,6 +226,12 @@
     if (el?.maxLength > 0 && el.maxLength < 200) out.maxlength = el.maxLength;
     if (el?.minLength > 0) out.minlength = el.minLength;
     return out;
+  }
+
+  function warnItem(real) {
+    const b = item(`⚠️ Ce site n'est pas ${real}`, `Il lui ressemble : vérifie l'adresse avant de taper un mot de passe`, () => {});
+    b.classList.add("cf-warn");
+    return b;
   }
 
   // Petit message discret en bas de la page.

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { call, notify, scanQr, qrFromFile } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
+  import { ask } from "./i18n.js";
   import { KINDS, IDENTITY_FIELDS, emptyIdentity, FIELD_LABELS, PRESET_FIELDS, HAS_CREDS } from "./kinds.js";
 
   let { id, kind = "login", folders = [], defaultFolder = "", onSaved, onCancel } = $props();
@@ -63,6 +64,25 @@
     show = true;
   }
 
+  // Alias e-mail pour ce site (service configuré dans les Réglages).
+  let aliasBusy = $state(false);
+  async function makeAlias() {
+    aliasBusy = true;
+    try {
+      f.username = await call("alias_create", { site: f.urls.find((u) => u.trim()) || f.title });
+      notify("Alias e-mail créé");
+    } catch (x) { err = x; } finally { aliasBusy = false; }
+  }
+  async function genSsh() {
+    if (f.password && !(await ask("Remplacer la clé actuelle par une nouvelle ?", { title: "Clé SSH", kind: "warning", okLabel: "Remplacer", cancelLabel: "Annuler" }))) return;
+    try {
+      const k = await call("ssh_generate", { comment: f.username || f.title });
+      f.password = k.private_key;
+      f.ssh_public_key = k.public_key;
+      notify("Nouvelle clé Ed25519 créée : copie la clé publique sur le serveur");
+    } catch (x) { err = x; }
+  }
+
   async function save(e) {
     e.preventDefault();
     err = "";
@@ -120,6 +140,7 @@
   {#if f.kind === "ssh"}
     <label for="sshuser">Utilisateur / hôte (ex. moi@serveur.fr)</label>
     <input id="sshuser" bind:value={f.username} autocomplete="off" />
+    <button type="button" style="margin-top:10px" onclick={genSsh}>🎲 Générer une nouvelle clé Ed25519</button>
     <label for="sshpub">Clé publique</label>
     <textarea id="sshpub" class="mono" rows="3" bind:value={f.ssh_public_key} placeholder="ssh-ed25519 AAAA…"></textarea>
     <label for="sshpriv">Clé privée</label>
@@ -129,7 +150,10 @@
 
   {#if HAS_CREDS.includes(f.kind) && f.kind !== "ssh"}
     <label for="user">{FIELD_LABELS[f.kind][0]}</label>
-    <input id="user" bind:value={f.username} autocomplete="off" />
+    <div class="row">
+      <input id="user" class="grow" bind:value={f.username} autocomplete="off" />
+      {#if f.kind === "login"}<button type="button" class="icon" onclick={makeAlias} disabled={aliasBusy} title="Créer une adresse jetable (SimpleLogin / addy.io)">✉️ Alias</button>{/if}
+    </div>
     {#if FIELD_LABELS[f.kind][1]}
       <label for="pass">{FIELD_LABELS[f.kind][1]}</label>
       <div class="row">

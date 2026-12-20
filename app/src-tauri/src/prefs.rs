@@ -15,6 +15,8 @@ pub struct Prefs {
     /// Raccourcis globaux (format « Ctrl+Shift+Space »).
     pub quick_shortcut: String,
     pub autotype_shortcut: String,
+    /// Coffres cachés par le mode voyage.
+    pub travel: Vec<crate::travel::Hidden>,
 }
 
 impl Default for Prefs {
@@ -24,6 +26,7 @@ impl Default for Prefs {
             close_hint_shown: false,
             quick_shortcut: "Ctrl+Shift+Space".into(),
             autotype_shortcut: "Ctrl+Alt+A".into(),
+            travel: Vec::new(),
         }
     }
 }
