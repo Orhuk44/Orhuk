@@ -11,10 +11,18 @@
     return r.width > 20 && r.height > 8 && st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) > 0.1;
   };
   const textLike = (i) => ["text", "email", "tel", ""].includes(i.type);
+  // Valeur d'origine de l'attribut autocomplete (on le remplace par "off"
+  // pour masquer les suggestions du navigateur sous notre menu).
+  const acOf = (i) => (i.dataset.cfAc ?? i.autocomplete ?? "").toLowerCase();
+  function hideNative(el) {
+    if (el.type === "password" || el.dataset.cfAc !== undefined) return;
+    el.dataset.cfAc = el.getAttribute("autocomplete") ?? "";
+    el.setAttribute("autocomplete", "off");
+  }
 
   function findFields() {
     const inputs = [...document.querySelectorAll("input")].filter(visible);
-    const pw = inputs.find((i) => i.type === "password" && i.autocomplete !== "new-password");
+    const pw = inputs.find((i) => i.type === "password" && acOf(i) !== "new-password");
     let user = null;
     if (pw) {
       const scope = pw.form ? [...pw.form.querySelectorAll("input")].filter(visible) : inputs;
@@ -23,10 +31,10 @@
     } else {
       // Formulaire en deux étapes (identifiant d'abord, mot de passe ensuite).
       user = inputs.find(
-        (i) => textLike(i) && (i.autocomplete === "username" || i.type === "email" || /user|login|mail|ident/i.test(i.name + " " + i.id)),
+        (i) => textLike(i) && (acOf(i) === "username" || i.type === "email" || /user|login|mail|ident/i.test(i.name + " " + i.id)),
       ) || null;
     }
-    const otp = inputs.find((i) => i.autocomplete === "one-time-code" || /otp|totp|2fa|mfa|code/i.test(i.name + " " + i.id));
+    const otp = inputs.find((i) => acOf(i) === "one-time-code" || /otp|totp|2fa|mfa|code/i.test(i.name + " " + i.id));
     return { user, pw, otp: otp && otp !== user && otp !== pw ? otp : null };
   }
 
@@ -86,7 +94,7 @@
   function kindOf(el) {
     if (!(el instanceof HTMLInputElement) || !visible(el)) return null;
     if (["hidden", "checkbox", "radio", "submit", "button", "file", "range", "color", "image", "reset", "search"].includes(el.type)) return null;
-    const ac = (el.autocomplete || "").toLowerCase();
+    const ac = acOf(el);
     const hint = hintOf(el);
     if (el.type === "password") return ac === "new-password" || /new|nouveau|confirm|repeat|r[ée]p[ée]t/.test(hint) ? "newpw" : "pw";
     if (ac === "one-time-code" || /\botp\b|totp|2fa|mfa|one.?time|code.?(de.?)?(v[ée]rification|s[ée]curit[ée]|connexion)|verification.?code/.test(hint)) return "otp";
@@ -191,6 +199,7 @@
     if (!el || dismissed.has(el) || (menu && menuFor === el)) return;
     const kind = kindOf(el);
     if (!kind || cache?.never) return;
+    hideNative(el);
     const items = await itemsFor(el, kind);
     if (document.activeElement !== el || !items.length) return;
     closeMenu();

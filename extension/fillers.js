@@ -32,7 +32,7 @@ function fillIdentity(id) {
   let n = 0;
   for (const el of document.querySelectorAll("input, select")) {
     if (el.disabled || el.readOnly || el.offsetParent === null || (el.tagName !== "SELECT" && el.value) || ["password", "hidden", "checkbox", "radio", "submit"].includes(el.type)) continue;
-    const ac = (el.autocomplete || "").toLowerCase();
+    const ac = (el.dataset.cfAc ?? el.autocomplete ?? "").toLowerCase();
     const label = el.labels?.[0]?.textContent || "";
     const hint = `${el.name} ${el.id} ${el.placeholder || ""} ${label}`;
     if (ac === "name" || /full.?name|nom.?complet/i.test(hint)) { if (set(el, full)) n++; continue; }
@@ -63,7 +63,7 @@ function fillCard(card) {
   let n = 0;
   for (const el of document.querySelectorAll("input, select")) {
     if (el.disabled || el.readOnly || el.offsetParent === null || ["hidden", "checkbox", "radio", "submit"].includes(el.type)) continue;
-    const ac = (el.autocomplete || "").toLowerCase();
+    const ac = (el.dataset.cfAc ?? el.autocomplete ?? "").toLowerCase();
     const hint = `${el.name} ${el.id} ${el.placeholder || ""} ${el.labels?.[0]?.textContent || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
     let value = null;
     if (ac === "cc-number" || /card.?num|num[ée]ro.*carte|cardnumber|ccnum/.test(hint)) value = card.number;

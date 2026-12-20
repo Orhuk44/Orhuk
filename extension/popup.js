@@ -28,11 +28,11 @@ function fillPage(creds) {
     const before = inputs.slice(0, inputs.indexOf(pw)).filter((i) => ["text", "email", "tel", ""].includes(i.type));
     user = before[before.length - 1];
   } else {
-    user = inputs.find((i) => /user|mail|login|identifiant/i.test(i.name + i.id + i.autocomplete) || i.type === "email");
+    user = inputs.find((i) => /user|mail|login|identifiant/i.test(i.name + i.id + (i.dataset.cfAc ?? i.autocomplete)) || i.type === "email");
   }
   set(user, creds.username);
   set(pw, creds.password);
-  const otp = inputs.find((i) => i.autocomplete === "one-time-code" || /otp|totp|2fa|mfa/i.test(i.name + i.id));
+  const otp = inputs.find((i) => (i.dataset.cfAc ?? i.autocomplete) === "one-time-code" || /otp|totp|2fa|mfa/i.test(i.name + i.id));
   if (otp && creds.totp) set(otp, creds.totp);
   return { user: !!user, password: !!pw };
 }
@@ -71,7 +71,7 @@ function fillIdentity(id) {
   let n = 0;
   for (const el of document.querySelectorAll("input, select")) {
     if (el.disabled || el.readOnly || el.offsetParent === null || (el.tagName !== "SELECT" && el.value) || ["password", "hidden", "checkbox", "radio", "submit"].includes(el.type)) continue;
-    const ac = (el.autocomplete || "").toLowerCase();
+    const ac = (el.dataset.cfAc ?? el.autocomplete ?? "").toLowerCase();
     const label = el.labels?.[0]?.textContent || "";
     const hint = `${el.name} ${el.id} ${el.placeholder || ""} ${label}`;
     if (ac === "name" || /full.?name|nom.?complet/i.test(hint)) { if (set(el, full)) n++; continue; }
@@ -104,7 +104,7 @@ function fillCard(card) {
   let n = 0;
   for (const el of document.querySelectorAll("input, select")) {
     if (el.disabled || el.readOnly || el.offsetParent === null || ["hidden", "checkbox", "radio", "submit"].includes(el.type)) continue;
-    const ac = (el.autocomplete || "").toLowerCase();
+    const ac = (el.dataset.cfAc ?? el.autocomplete ?? "").toLowerCase();
     const hint = `${el.name} ${el.id} ${el.placeholder || ""} ${el.labels?.[0]?.textContent || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
     let value = null;
     if (ac === "cc-number" || /card.?num|num[ée]ro.*carte|cardnumber|ccnum/.test(hint)) value = card.number;
@@ -124,10 +124,10 @@ function fillGenerated(password) {
   const active = document.activeElement;
   let targets = [...document.querySelectorAll('input[type="password"]')].filter(visible);
   if (active?.tagName === "INPUT" && active.type === "password") {
-    const fresh = targets.filter((t) => t.autocomplete === "new-password");
+    const fresh = targets.filter((t) => (t.dataset.cfAc ?? t.autocomplete) === "new-password");
     targets = fresh.length ? fresh : [active];
   } else {
-    const fresh = targets.filter((t) => t.autocomplete === "new-password" || /new|nouveau|confirm/i.test(t.name + t.id));
+    const fresh = targets.filter((t) => (t.dataset.cfAc ?? t.autocomplete) === "new-password" || /new|nouveau|confirm/i.test(t.name + t.id));
     targets = fresh.length ? fresh : targets.slice(-2);
   }
   for (const el of targets) {
