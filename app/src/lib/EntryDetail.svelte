@@ -4,7 +4,7 @@
   import { call, copy, copyText, notify } from "../api.svelte.js";
   import Strength from "./Strength.svelte";
   import ShareDialog from "./ShareDialog.svelte";
-  import { KINDS, IDENTITY_FIELDS, avatarColor, initial } from "./kinds.js";
+  import { KINDS, IDENTITY_FIELDS, FIELD_LABELS, avatarColor, initial } from "./kinds.js";
 
   let { id, trashed = false, onEdit, onDeleted, onBack, onOpen } = $props();
   let entry = $state(null);
@@ -73,6 +73,33 @@
     link.href = url; link.download = a.name; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
+  // Aperçu des images et PDF sans les enregistrer sur le disque.
+  let preview = $state(null); // { name, url, kind }
+  const previewable = (a) => /^image\/(png|jpe?g|gif|webp|bmp)$/.test(a.mime) || (a.mime === "application/pdf" && !/Android/i.test(navigator.userAgent));
+  async function openPreview(a) {
+    try {
+      const b64 = await call("attachment_get", { id, att: a.id });
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      closePreview();
+      preview = { name: a.name, url: URL.createObjectURL(new Blob([bytes], { type: a.mime })), kind: a.mime === "application/pdf" ? "pdf" : "img" };
+    } catch (e) { notify(e, "error"); }
+  }
+  function closePreview() {
+    if (preview) URL.revokeObjectURL(preview.url);
+    preview = null;
+  }
+  // Wi-Fi : QR code à scanner pour se connecter.
+  let wifiQr = $state(null);
+  async function showWifiQr() {
+    try { wifiQr = wifiQr ? null : await call("wifi_qr", { id }); } catch (e) { notify(e, "error"); }
+  }
+  async function toggleArchive() {
+    try {
+      await call("entries_bulk", { ids: [id], action: entry.archived ? "unarchive" : "archive" });
+      notify(entry.archived ? "Entrée sortie des archives" : "Entrée archivée : elle n'apparaît plus dans la recherche ni le remplissage");
+      onDeleted();
+    } catch (e) { notify(e, "error"); }
+  }
   async function removeAttachment(a) {
     if (!(await ask(`Supprimer la pièce jointe « ${a.name} » ?`, { title: "Confirmer", kind: "warning", okLabel: "Supprimer", cancelLabel: "Annuler" }))) return;
     await call("attachment_remove", { id, att: a.id });
@@ -118,6 +145,7 @@
         {/if}
         <button onclick={onEdit}>Modifier</button>
         <button onclick={() => (sharing = true)}>🔗 Partager</button>
+        <button onclick={toggleArchive}>{entry.archived ? "📤 Désarchiver" : "📦 Archiver"}</button>
         <button class="danger" onclick={del}>🗑️ Corbeille</button>
       {/if}
     </div>
@@ -160,14 +188,14 @@
 
     {#if entry.username}
       <div class="field">
-        <div class="k">{entry.kind === "ssh" ? "Utilisateur / hôte" : entry.kind === "card" ? "Titulaire" : "Identifiant"}</div>
+        <div class="k">{FIELD_LABELS[entry.kind]?.[0] ?? "Identifiant"}</div>
         <div class="row"><span class="grow mono">{entry.username}</span><button class="icon" onclick={() => copy(id, "username", "Identifiant")}>Copier</button></div>
       </div>
     {/if}
 
     {#if entry.password && entry.kind !== "ssh"}
       <div class="field">
-        <div class="k">{entry.kind === "card" ? "Numéro" : "Mot de passe"}</div>
+        <div class="k">{entry.kind === "card" ? "Numéro" : FIELD_LABELS[entry.kind]?.[1] || "Mot de passe"}</div>
         <div class="row">
           <span class="grow mono">{reveal ? entry.password : "•".repeat(Math.min(entry.password.length, 16))}</span>
           <button class="icon" onclick={() => (reveal = !reveal)}>{reveal ? "Masquer" : "Afficher"}</button>
@@ -175,6 +203,11 @@
         </div>
         {#if entry.kind === "login"}<Strength password={entry.password} />{/if}
       </div>
+    {/if}
+
+    {#if entry.kind === "wifi" && entry.username}
+      <button onclick={showWifiQr}>{wifiQr ? "Masquer le QR code" : "📱 QR code de connexion"}</button>
+      {#if wifiQr}<div class="qr">{@html wifiQr}</div><p class="muted small">Scanne-le avec l'appareil photo du téléphone pour rejoindre le réseau.</p>{/if}
     {/if}
 
     {#if entry.totp && code}
@@ -225,6 +258,7 @@
       {#each entry.attachments as a}
         <div class="row att">
           <span class="grow">📎 {a.name} <span class="muted">· {sizeFmt(a.size)}</span></span>
+          {#if previewable(a)}<button class="icon" onclick={() => openPreview(a)}>Aperçu</button>{/if}
           <button class="icon" onclick={() => downloadAttachment(a)}>Enregistrer</button>
           <button class="icon ghost" onclick={() => removeAttachment(a)}>✕</button>
         </div>
@@ -252,11 +286,25 @@
   </div>
 {/if}
 
+{#if preview}
+  <div class="modal-bg" role="presentation" onclick={closePreview}>
+    <div class="modal card pv" role="dialog" aria-modal="true" aria-label={preview.name} onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && closePreview()} tabindex="-1">
+      <div class="row"><b class="grow">{preview.name}</b><button class="icon ghost" onclick={closePreview} aria-label="Fermer">✕</button></div>
+      {#if preview.kind === "img"}<img src={preview.url} alt={preview.name} />{:else}<iframe src={preview.url} title={preview.name}></iframe>{/if}
+    </div>
+  </div>
+{/if}
+
 {#if sharing && entry}
   <ShareDialog {entry} onClose={() => (sharing = false)} />
 {/if}
 
 <style>
+  .qr { background: #fff; display: inline-block; padding: 10px; border-radius: 8px; margin-top: 10px; }
+  .qr :global(svg) { display: block; width: 200px; height: 200px; }
+  .pv { width: min(900px, 96vw); max-height: 92vh; display: flex; flex-direction: column; gap: 10px; }
+  .pv img { max-width: 100%; max-height: 80vh; object-fit: contain; align-self: center; }
+  .pv iframe { width: 100%; height: 80vh; border: 0; background: #fff; }
   .wrap { padding: 18px 22px 40px; }
   .head { margin-bottom: 14px; gap: 12px; }
   .head h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -15,6 +15,12 @@ pub enum EntryKind {
     Identity,
     Bookmark,
     Ssh,
+    /// Réseau Wi-Fi : SSID dans `username`, mot de passe dans `password`.
+    Wifi,
+    /// Licence logicielle : titulaire dans `username`, clé dans `password`.
+    License,
+    /// Pièce d'identité : numéro dans `username`, détails en champs.
+    Document,
 }
 
 /// Identité utilisée pour remplir les formulaires (inscription, livraison…).
@@ -103,6 +109,9 @@ pub struct Entry {
     /// Clés d'accès (passkeys WebAuthn) de ce compte.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passkeys: Vec<crate::passkey::Passkey>,
+    /// Archivée : gardée mais cachée de la recherche et du remplissage.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 impl Drop for Entry {
@@ -214,6 +223,7 @@ impl Entry {
             modified: now,
             password_changed: now,
             passkeys: Vec::new(),
+            archived: false,
         }
     }
 
@@ -386,7 +396,28 @@ pub struct VaultData {
     /// Dernière modification des réglages (pour la fusion).
     #[serde(default)]
     pub settings_modified: i64,
+    /// Mots de passe générés récemment (30 jours), pour ne jamais en perdre un.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub generated: Vec<GeneratedPassword>,
 }
+
+/// Mot de passe sorti du générateur, gardé 30 jours.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GeneratedPassword {
+    pub password: String,
+    pub at: i64,
+    /// Site où il a été généré (extension), si connu.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site: String,
+}
+
+impl Drop for GeneratedPassword {
+    fn drop(&mut self) {
+        self.password.zeroize();
+    }
+}
+
+pub const GENERATED_KEEP_MS: i64 = 30 * 24 * 3600 * 1000;
 
 impl VaultData {
     pub fn add(&mut self, input: EntryInput) -> &Entry {
@@ -448,6 +479,35 @@ impl VaultData {
         self.entries.iter().filter(|e| e.trashed.is_none())
     }
 
+    /// Entrées proposées au remplissage (ni à la corbeille, ni archivées).
+    pub fn fillable(&self) -> impl Iterator<Item = &Entry> {
+        self.active().filter(|e| !e.archived)
+    }
+
+    /// Archive ou désarchive une entrée.
+    pub fn set_archived(&mut self, id: Uuid, archived: bool) -> crate::Result<()> {
+        let e = self.entries.iter_mut().find(|e| e.id == id).ok_or(crate::Error::NotFound)?;
+        if e.archived != archived {
+            e.archived = archived;
+            e.modified = now_ms();
+        }
+        Ok(())
+    }
+
+    /// Retient un mot de passe généré et oublie ceux de plus de 30 jours.
+    pub fn remember_generated(&mut self, password: &str, site: &str) {
+        let now = now_ms();
+        self.generated.retain(|g| now - g.at < GENERATED_KEEP_MS);
+        self.generated.insert(0, GeneratedPassword { password: password.into(), at: now, site: site.into() });
+        self.generated.truncate(200);
+    }
+
+    /// Mots de passe générés des 30 derniers jours, du plus récent au plus ancien.
+    pub fn recent_generated(&self) -> Vec<&GeneratedPassword> {
+        let now = now_ms();
+        self.generated.iter().filter(|g| now - g.at < GENERATED_KEEP_MS).collect()
+    }
+
     /// Tous les dossiers, y compris les dossiers parents implicites.
     pub fn all_folders(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
@@ -469,7 +529,7 @@ impl VaultData {
         if host.is_empty() {
             return Vec::new();
         }
-        self.active().filter(|e| e.domains().iter().any(|d| strict_match(&host, d))).collect()
+        self.fillable().filter(|e| e.domains().iter().any(|d| strict_match(&host, d))).collect()
     }
 
     pub fn add_attachment(&mut self, id: Uuid, name: &str, mime: &str, data_b64: String) -> crate::Result<Uuid> {
@@ -605,7 +665,7 @@ impl VaultData {
             return Vec::new();
         }
         let site = registrable(&host);
-        self.active()
+        self.fillable()
             .filter(|e| {
                 e.domains()
                     .iter()
@@ -713,5 +773,44 @@ mod tests {
         assert_eq!(v.purge_trash(0), 1);
         assert_eq!(v.entries.len(), 1);
         assert_eq!(v.tombstones.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod tests_v23 {
+    use super::*;
+
+    #[test]
+    fn archived_entries_are_not_filled() {
+        let mut v = VaultData::default();
+        let id = v
+            .add(EntryInput { title: "Banque".into(), urls: vec!["https://banque.fr".into()], ..Default::default() })
+            .id;
+        assert_eq!(v.for_domain("banque.fr").len(), 1);
+        v.set_archived(id, true).unwrap();
+        assert!(v.for_domain("banque.fr").is_empty());
+        assert!(v.for_domain_strict("banque.fr").is_empty());
+        assert_eq!(v.active().count(), 1, "toujours dans le coffre");
+        v.set_archived(id, false).unwrap();
+        assert_eq!(v.for_domain_strict("banque.fr").len(), 1);
+    }
+
+    #[test]
+    fn generated_history_keeps_30_days() {
+        let mut v = VaultData::default();
+        v.generated.push(GeneratedPassword { password: "vieux".into(), at: now_ms() - GENERATED_KEEP_MS - 1, site: String::new() });
+        v.remember_generated("neuf", "exemple.fr");
+        let r = v.recent_generated();
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].password, "neuf");
+        assert_eq!(r[0].site, "exemple.fr");
+    }
+
+    #[test]
+    fn new_kinds_roundtrip() {
+        for k in ["wifi", "license", "document"] {
+            let kind: EntryKind = serde_json::from_str(&format!("\"{k}\"")).unwrap();
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{k}\""));
+        }
     }
 }

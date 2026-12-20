@@ -99,6 +99,7 @@ pub struct EntrySummary {
     pub favorite: bool,
     pub has_totp: bool,
     pub modified: i64,
+    pub archived: bool,
 }
 
 fn summary(x: &Entry) -> EntrySummary {
@@ -113,11 +114,16 @@ fn summary(x: &Entry) -> EntrySummary {
         favorite: x.favorite,
         has_totp: x.totp.is_some(),
         modified: x.modified,
+        archived: x.archived,
     }
 }
 
 #[derive(Serialize, Default)]
 pub struct Counts {
+    pub wifi: usize,
+    pub license: usize,
+    pub document: usize,
+    pub archived: usize,
     pub all: usize,
     pub login: usize,
     pub bookmark: usize,
@@ -146,6 +152,9 @@ fn kind_name(k: &EntryKind) -> &'static str {
         EntryKind::Card => "card",
         EntryKind::Note => "note",
         EntryKind::Ssh => "ssh",
+        EntryKind::Wifi => "wifi",
+        EntryKind::License => "license",
+        EntryKind::Document => "document",
     }
 }
 
@@ -163,6 +172,10 @@ pub fn list_entries(
         let mut counts = Counts { all: v.data.active().count(), ..Default::default() };
         counts.trash = v.data.entries.len() - counts.all;
         for x in v.data.active() {
+            if x.archived {
+                counts.archived += 1;
+                continue;
+            }
             match x.kind {
                 EntryKind::Login => counts.login += 1,
                 EntryKind::Bookmark => counts.bookmark += 1,
@@ -170,19 +183,25 @@ pub fn list_entries(
                 EntryKind::Card => counts.card += 1,
                 EntryKind::Note => counts.note += 1,
                 EntryKind::Ssh => counts.ssh += 1,
+                EntryKind::Wifi => counts.wifi += 1,
+                EntryKind::License => counts.license += 1,
+                EntryKind::Document => counts.document += 1,
             }
             if x.favorite {
                 counts.favorite += 1;
             }
         }
+        counts.all -= counts.archived;
         let mut entries: Vec<EntrySummary> = v
             .data
             .entries
             .iter()
             .filter(|x| x.matches(&q))
             .filter(|x| (kind.as_deref() == Some("trash")) == x.trashed.is_some())
+            // Les entrées archivées n'apparaissent que dans la vue « Archivées ».
+            .filter(|x| x.trashed.is_some() || (kind.as_deref() == Some("archived")) == x.archived)
             .filter(|x| match kind.as_deref() {
-                None | Some("") | Some("all") | Some("trash") => true,
+                None | Some("") | Some("all") | Some("trash") | Some("archived") => true,
                 Some("fav") => x.favorite,
                 Some(k) => kind_name(&x.kind) == k,
             })
@@ -449,13 +468,93 @@ pub fn copy_text(app: AppHandle, state: State<AppState>, text: String) -> R<u32>
 }
 
 #[tauri::command]
-pub fn generate_password(options: GeneratorOptions) -> R<String> {
-    generator::generate(&options).map_err(e)
+pub fn generate_password(state: State<AppState>, options: GeneratorOptions, remember: Option<bool>) -> R<String> {
+    let p = generator::generate(&options).map_err(e)?;
+    if remember == Some(true) {
+        remember_generated(&state.0, &p, "");
+    }
+    Ok(p)
 }
 
 #[tauri::command]
 pub fn generate_passphrase(options: PassphraseOptions) -> R<String> {
     generator::passphrase(&options).map_err(e)
+}
+
+/// Le mot de passe affiché par le générateur vient d'être copié : on le garde.
+#[tauri::command]
+pub fn gen_remember(state: State<AppState>, password: String) -> R<()> {
+    if password.is_empty() {
+        return Ok(());
+    }
+    remember_generated(&state.0, &password, "");
+    Ok(())
+}
+
+/// Garde le mot de passe généré 30 jours dans le coffre (s'il est ouvert).
+pub fn remember_generated(s: &crate::state::Inner, password: &str, site: &str) {
+    if s.vault.lock().unwrap().is_some() {
+        let _ = s.mutate(|v| {
+            v.data.remember_generated(password, site);
+            Ok::<_, String>(())
+        });
+    }
+}
+
+#[derive(Serialize)]
+pub struct GeneratedItem {
+    pub password: String,
+    pub at: i64,
+    pub site: String,
+}
+
+/// Historique du générateur (30 derniers jours).
+#[tauri::command]
+pub fn gen_history(state: State<AppState>) -> R<Vec<GeneratedItem>> {
+    state.0.with_vault(|v| {
+        Ok(v.data.recent_generated().into_iter().map(|g| GeneratedItem { password: g.password.clone(), at: g.at, site: g.site.clone() }).collect())
+    })
+}
+
+#[tauri::command]
+pub fn gen_history_clear(state: State<AppState>) -> R<()> {
+    state.0.mutate(|v| {
+        v.data.generated.clear();
+        Ok(())
+    })
+}
+
+/// QR code de connexion à un réseau Wi-Fi (format reconnu par Android et iPhone).
+#[tauri::command]
+pub fn wifi_qr(state: State<AppState>, id: Uuid) -> R<String> {
+    let text = state.0.with_vault(|v| {
+        let x = v.data.get(id).ok_or("Entrée introuvable")?;
+        let sec = x
+            .fields
+            .iter()
+            .find(|f| f.name.to_lowercase().contains("sécurité"))
+            .map(|f| f.value.to_uppercase())
+            .unwrap_or_else(|| "WPA".into());
+        Ok::<_, String>(wifi_qr_text(&x.username, &x.password, &sec))
+    })?;
+    let code = qrcode::QrCode::new(text.as_bytes()).map_err(e)?;
+    Ok(code.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).build())
+}
+
+pub fn wifi_qr_text(ssid: &str, password: &str, security: &str) -> String {
+    let esc = |s: &str| s.chars().flat_map(|c| if "\\;,:\"".contains(c) { vec!['\\', c] } else { vec![c] }).collect::<String>();
+    let t = if security.contains("WEP") {
+        "WEP"
+    } else if password.is_empty() || security.contains("AUCUN") || security.contains("OUVERT") {
+        "nopass"
+    } else {
+        "WPA"
+    };
+    if t == "nopass" {
+        format!("WIFI:T:nopass;S:{};;", esc(ssid))
+    } else {
+        format!("WIFI:T:{t};S:{};P:{};;", esc(ssid), esc(password))
+    }
 }
 
 #[tauri::command]
@@ -983,12 +1082,26 @@ pub fn open_releases(app: AppHandle) -> R<()> {
 }
 
 #[tauri::command]
-pub async fn import_kdbx(state: State<'_, AppState>, data_base64: String, password: String) -> R<ImportResult> {
+pub async fn import_kdbx(state: State<'_, AppState>, data_base64: String, password: String, keyfile_base64: Option<String>) -> R<ImportResult> {
     use base64::Engine;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data_base64.trim()).map_err(e)?;
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let bytes = b64.decode(data_base64.trim()).map_err(e)?;
     if bytes.len() > 50 * 1024 * 1024 {
         return Err("Fichier trop gros".into());
     }
-    state.0.mutate(|v| import::import_kdbx(&mut v.data, &bytes, &password).map_err(e))
+    let keyfile = match keyfile_base64.filter(|k| !k.trim().is_empty()) {
+        Some(k) => Some(b64.decode(k.trim()).map_err(e)?),
+        None => None,
+    };
+    state.0.mutate(|v| import::import_kdbx_with(&mut v.data, &bytes, &password, keyfile.as_deref()).map_err(e))
 }
 
+
+#[cfg(test)]
+mod tests_wifi {
+    #[test]
+    fn wifi_text() {
+        assert_eq!(super::wifi_qr_text("Maison", "a;b", "WPA2"), "WIFI:T:WPA;S:Maison;P:a\\;b;;");
+        assert_eq!(super::wifi_qr_text("Café", "", ""), "WIFI:T:nopass;S:Café;;");
+    }
+}

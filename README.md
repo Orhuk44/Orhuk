@@ -9,7 +9,8 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 - **Passkeys** (clés d'accès) dans le navigateur via l'extension, synchronisées avec le coffre.
 - **Coffre partagé** : un coffre dédié synchronisé sur un dépôt GitHub commun (voir Réglages › Synchronisation).
 - **Plusieurs coffres** (perso, travail…), chacun avec son mot de passe et sa synchro.
-- Connexions, signets, identités (pour remplir les formulaires), cartes bancaires, notes sécurisées.
+- Connexions, signets, identités (pour remplir les formulaires), cartes bancaires, notes sécurisées, réseaux Wi-Fi (avec QR code de connexion), licences logicielles, pièces d'identité.
+- **Archivage** : garde les vieux comptes sans qu'ils encombrent la recherche ni le remplissage. **Historique du générateur** : chaque mot de passe utilisé est gardé 30 jours.
 - Dossiers et sous-dossiers, tags, favoris, champs personnalisés, **pièces jointes chiffrées**, historique des mots de passe et des 10 dernières versions de chaque entrée, rappel de changement (expiration).
 - Affichage en grille ou en liste avec **logos des sites**, tri et filtres rapides, **glisser-déposer** vers les dossiers, **sélection multiple** et actions groupées, bouton « Ouvrir et remplir », recherche rapide globale **Ctrl+Maj+Espace**, **palette de commandes Ctrl+K**, **mini-fenêtre** de recherche depuis la zone de notification.
 - **Assistant de premier lancement**, messages d'erreur avec une piste pour corriger, thèmes (clair, sombre, système, OLED, contraste élevé), couleur d'accent, taille du texte, mode compact.
@@ -54,8 +55,8 @@ L'option se désactive dans les options de l'extension.
 ## Raccourcis clavier
 | Raccourci | Action |
 |---|---|
-| Ctrl+Maj+Espace | (partout) afficher Coffre-fort et rechercher |
-| Ctrl+Alt+A | (partout) saisie automatique dans l'application active |
+| Ctrl+Maj+Espace | (partout, modifiable) afficher Coffre-fort et rechercher |
+| Ctrl+Alt+A | (partout, modifiable) saisie automatique dans l'application active |
 | Ctrl+K | palette de commandes : chercher, puis Entrée (ouvrir), Ctrl+Entrée (copier le mot de passe), Ctrl+B, Ctrl+T, Maj+Entrée (site) |
 | Ctrl+F / Ctrl+N / Ctrl+L | rechercher / nouvelle entrée / verrouiller |
 | Ctrl+clic / Maj+clic / Ctrl+A | sélection multiple ; Suppr met la sélection à la corbeille |

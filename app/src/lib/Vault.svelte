@@ -102,9 +102,11 @@
         delete: `${n} élément(s) supprimé(s) définitivement`,
         favorite: value === "1" ? `${n} élément(s) ajouté(s) aux favoris` : `${n} élément(s) retiré(s) des favoris`,
         tag: `Tag #${value} ajouté à ${n} élément(s)`,
+        archive: `${n} élément(s) archivé(s) : cachés de la recherche et du remplissage`,
+        unarchive: `${n} élément(s) sorti(s) des archives`,
       }[action];
       notify(msg);
-      if (["trash", "restore", "delete"].includes(action)) { sel.clear(); if (ids.includes(selected)) selected = null; }
+      if (["trash", "restore", "delete", "archive", "unarchive"].includes(action)) { sel.clear(); if (ids.includes(selected)) selected = null; }
       bulkMode = null; bulkFolder = ""; bulkTag = "";
       changed();
     } catch (e) { notify(e, "error"); }
@@ -362,6 +364,7 @@
       : filter.tag ? `#${filter.tag}`
       : filter.kind === "fav" ? "Favoris"
       : filter.kind === "trash" ? "Corbeille"
+      : filter.kind === "archived" ? "Archivées"
       : filter.kind === "all" ? "Tout le coffre"
       : KINDS[filter.kind]?.plural,
   );
@@ -382,10 +385,17 @@
       <span>⭐ Favoris</span><em>{list.counts.favorite ?? 0}</em>
     </button>
     {#each Object.entries(KINDS) as [k, d]}
-      <button class="nav" class:on={view === "entries" && filter.kind === k && !filter.folder} onclick={() => pick(k)}>
-        <span>{d.icon} {d.plural}</span><em>{list.counts[k] ?? 0}</em>
-      </button>
+      {#if !["wifi", "license", "document"].includes(k) || list.counts[k] || filter.kind === k}
+        <button class="nav" class:on={view === "entries" && filter.kind === k && !filter.folder} onclick={() => pick(k)}>
+          <span>{d.icon} {d.plural}</span><em>{list.counts[k] ?? 0}</em>
+        </button>
+      {/if}
     {/each}
+    {#if list.counts.archived || filter.kind === "archived"}
+      <button class="nav" class:on={view === "entries" && filter.kind === "archived"} onclick={() => pick("archived")}>
+        <span>📦 Archivées</span><em>{list.counts.archived ?? 0}</em>
+      </button>
+    {/if}
 
     <button class="nav" class:drop={dropOn === "trash"} {...dropZone("trash")} class:on={view === "entries" && filter.kind === "trash"} onclick={() => pick("trash")}>
       <span>🗑️ Corbeille</span><em>{list.counts.trash ?? 0}</em>
@@ -560,6 +570,7 @@
             <button onclick={() => bulk("favorite", "1")}>⭐ Favori</button>
             <button onclick={() => bulk("favorite", "0")}>☆ Retirer des favoris</button>
             <button onclick={() => (bulkMode = "tag")}># Tag…</button>
+            {#if filter.kind === "archived"}<button onclick={() => bulk("unarchive")}>📤 Désarchiver</button>{:else}<button onclick={() => bulk("archive")}>📦 Archiver</button>{/if}
             <button class="danger" onclick={() => bulk("trash")}>🗑 Corbeille</button>
           {/if}
           <span class="grow"></span>

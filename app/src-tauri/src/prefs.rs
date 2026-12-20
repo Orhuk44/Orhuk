@@ -12,11 +12,19 @@ pub struct Prefs {
     pub close_to_tray: bool,
     /// La notification d'explication a déjà été montrée.
     pub close_hint_shown: bool,
+    /// Raccourcis globaux (format « Ctrl+Shift+Space »).
+    pub quick_shortcut: String,
+    pub autotype_shortcut: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { close_to_tray: true, close_hint_shown: false }
+        Prefs {
+            close_to_tray: true,
+            close_hint_shown: false,
+            quick_shortcut: "Ctrl+Shift+Space".into(),
+            autotype_shortcut: "Ctrl+Alt+A".into(),
+        }
     }
 }
 

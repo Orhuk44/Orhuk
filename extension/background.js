@@ -124,7 +124,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           if (!url.startsWith("https://")) return reply({ error: "HTTPS requis" });
           return reply(await api("/card", { id: msg.id }));
         case "generate":
-          return reply(await api("/generate", { length: 20 }));
+          return reply(await api("/generate", { length: 20, url, remember: true }));
         case "captured": {
           // Identifiants soumis : faut-il proposer de les enregistrer ?
           const { offerSave = true } = await chrome.storage.local.get("offerSave");
@@ -201,7 +201,7 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== "generate" || !tab?.id) return;
   try {
-    const { password } = await api("/generate", { length: 20 });
+    const { password } = await api("/generate", { length: 20, url: tab.url, remember: true });
     await chrome.scripting.executeScript({
       target: { tabId: tab.id, frameIds: [info.frameId ?? 0] },
       func: (pw) => {

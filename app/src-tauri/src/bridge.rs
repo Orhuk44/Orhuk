@@ -117,7 +117,14 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
             avoid_ambiguous: true,
         };
         return match vault_core::generator::generate(&opts) {
-            Ok(p) => (200, json!({"password": p})),
+            Ok(p) => {
+                // Retenu (30 jours) quand il est réellement inséré dans une page.
+                if body["remember"].as_bool() == Some(true) {
+                    let site = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+                    crate::commands::remember_generated(s, &p, &site);
+                }
+                (200, json!({"password": p}))
+            }
             Err(e) => (500, json!({"error": e.to_string()})),
         };
     }
@@ -144,7 +151,7 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
             let q = body["query"].as_str().unwrap_or("").trim().to_string();
             let list: Vec<Value> = v
                 .data
-                .active()
+                .fillable()
                 .filter(|e| e.kind == vault_core::model::EntryKind::Login && !q.is_empty() && e.matches(&q))
                 .take(30)
                 .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "url": e.urls.first(), "has_totp": e.totp.is_some()}))
@@ -186,7 +193,7 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
         "/cards" => {
             let list: Vec<Value> = v
                 .data
-                .active()
+                .fillable()
                 .filter(|e| e.kind == vault_core::model::EntryKind::Card)
                 .map(|e| {
                     let digits: String = e.password.chars().filter(|c| c.is_ascii_digit()).collect();
@@ -227,7 +234,7 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
         "/identities" => {
             let list: Vec<Value> = v
                 .data
-                .active()
+                .fillable()
                 .filter(|e| e.identity.is_some())
                 .map(|e| {
                     let i = e.identity.as_ref().unwrap();
@@ -323,7 +330,7 @@ fn passkey(s: &Inner, op: &str, body: &Value) -> (u16, Value) {
         "list" => {
             let list: Vec<Value> = v
                 .data
-                .active()
+                .fillable()
                 .flat_map(|e| e.passkeys.iter().map(move |p| (e, p)))
                 .filter(|(_, p)| p.rp_id == rp_id && (ids.is_empty() || ids.contains(&p.credential_id)))
                 .map(|(e, p)| json!({"entryId": e.id, "title": e.title, "credentialId": p.credential_id, "userName": p.user_name, "displayName": p.user_display_name}))

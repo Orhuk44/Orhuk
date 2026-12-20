@@ -76,12 +76,12 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 
 ## 1.5 Confort
 - ✅ Mises à jour automatiques (dépôt public) ; Android et exe portable : avertissement + lien
-- ✅ Import direct des fichiers KeePass `.kdbx` (mot de passe ; fichier-clé pas encore pris en charge)
+- ✅ Import direct des fichiers KeePass `.kdbx` (mot de passe et/ou fichier-clé depuis la 2.3)
 - ✅ Sauvegardes chiffrées automatiques dans un dossier (OneDrive, clé USB…) et restauration depuis un fichier
 - ✅ Notifications : mots de passe expirés, nouvelles fuites détectées (vérification hebdomadaire)
 - ✅ Codes Steam Guard
 - ✅ (1.5) Interface en anglais (Réglages › Apparence › Langue ; remplissage Android selon la langue du téléphone) — l'extension navigateur reste en français
-- ⬜ Raccourcis personnalisables
+- ✅ (2.3) Raccourcis personnalisables
 
 ## 1.7 → 2.0 Expérience utilisateur ✅
 - ✅ 1.7 Prise en main : assistant de premier lancement (import, kit de récupération, Windows Hello, synchro, extension ou remplissage Android), écran de déverrouillage plus clair (coffre sélectionné, Windows Hello en un clic, Verr. Maj), messages d'erreur avec une piste pour corriger
@@ -94,7 +94,7 @@ Inspirée des nouveautés 2025-2026 de Bitwarden, 1Password, Proton Pass, KeePas
 
 - ✅ 2.1 Mise à jour automatique (PC portable, PC installé, Android)
 - ✅ 2.2 Toujours disponible : la croix range l'app dans la zone de notification (option), démarrage avec Windows proposé dans l'assistant, l'extension ouvre la fenêtre de déverrouillage quand le coffre est verrouillé, synchro automatique toutes les 15 minutes et au retour sur l'app, export et partage depuis le téléphone, sauvegardes relues après écriture, journal de diagnostic
-- ⬜ 2.3 Organisation : archivage, historique du générateur (30 jours), alerte d'entrée incomplète, aperçu des pièces jointes, types Wi-Fi / licence / pièce d'identité, raccourcis personnalisables, fichier-clé KeePass
+- ✅ 2.3 Organisation : archivage (caché de la recherche et du remplissage), historique du générateur (30 jours, synchronisé), alerte d'entrée incomplète, aperçu des images et PDF joints, types Wi-Fi (avec QR code de connexion) / licence / pièce d'identité, raccourcis globaux personnalisables, fichier-clé KeePass
 - ⬜ 2.4 Remplissage précis : règles de mot de passe par site, iFrames, HTTP Basic Auth, champs liés uniquement, passkey proposée en premier, code 2FA copié après remplissage, enregistrer depuis le menu
 - ⬜ 2.5 Identité : alias e-mail (SimpleLogin, addy.io), sites proposant la 2FA (2fa.directory), alerte anti-hameçonnage, génération de clés SSH, mode voyage
 - ⬜ 2.6 Import/export FIDO CXF, passkeys Android (Credential Manager)

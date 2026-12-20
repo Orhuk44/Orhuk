@@ -107,7 +107,7 @@ pub fn call(state: &AppState, method: &str, args: &str) -> Result<Value, String>
                 Vec::new()
             } else {
                 v.data
-                    .active()
+                    .fillable()
                     .filter(|e| e.kind == EntryKind::Login && e.matches(q) && !found.iter().any(|f| f.id == e.id))
                     .take(50)
                     .map(summary)

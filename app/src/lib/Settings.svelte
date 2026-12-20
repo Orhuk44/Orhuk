@@ -163,7 +163,7 @@
       const buf = new Uint8Array(await file.arrayBuffer());
       let bin = "";
       for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-      kdbx = { data: btoa(bin), password: "", busy: false };
+      kdbx = { data: btoa(bin), password: "", keyfile: null, keyfileName: "", busy: false };
       return;
     }
     try {
@@ -172,12 +172,44 @@
       onChanged();
     } catch (e) { notify(e, "error"); }
   }
-  let kdbx = $state(null); // { data, password, busy }
+  let kdbx = $state(null); // { data, password, keyfile, keyfileName, busy }
+  async function pickKeyfile(ev) {
+    const file = ev.currentTarget.files?.[0];
+    ev.currentTarget.value = "";
+    if (!file || !kdbx) return;
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    kdbx.keyfile = btoa(bin);
+    kdbx.keyfileName = file.name;
+  }
+  // Raccourcis globaux personnalisables.
+  let keys = $state({ quick: "Ctrl+Shift+Space", autotype: "Ctrl+Alt+A" });
+  onMount(async () => {
+    try { const p = await call("prefs_get"); keys = { quick: p.quick_shortcut, autotype: p.autotype_shortcut }; } catch {}
+  });
+  async function saveKeys(e) {
+    e.preventDefault();
+    try {
+      const r = await call("shortcuts_set", { quick: keys.quick, autotype: keys.autotype });
+      keys = { quick: r.quick, autotype: r.autotype };
+      notify(r.busy.length ? `Enregistré, mais déjà utilisé par une autre application : ${r.busy.join(", ")}` : "Raccourcis enregistrés", r.busy.length ? "error" : "info");
+    } catch (err) { notify(err, "error"); }
+  }
+  // Saisie d'un raccourci : on appuie sur la combinaison voulue.
+  function captureKey(e, which) {
+    if (["Tab", "Escape"].includes(e.key)) return;
+    e.preventDefault();
+    if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+    const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
+    const code = e.code.startsWith("Key") ? e.code.slice(3) : e.code.startsWith("Digit") ? e.code.slice(5) : e.code;
+    keys[which] = [...mods, code].join("+");
+  }
   async function importKdbx(e) {
     e.preventDefault();
     kdbx.busy = true;
     try {
-      const r = await call("import_kdbx", { dataBase64: kdbx.data, password: kdbx.password });
+      const r = await call("import_kdbx", { dataBase64: kdbx.data, password: kdbx.password, keyfileBase64: kdbx.keyfile });
       kdbx = null;
       notify(`${r.format} : ${r.imported} importé(s), ${r.skipped} ignoré(s)`);
       onChanged();
@@ -265,7 +297,8 @@
       <label for="kp">Mot de passe du fichier KeePass</label>
       <!-- svelte-ignore a11y_autofocus -->
       <input id="kp" type="password" bind:value={kdbx.password} autofocus />
-      <p class="muted small">Les fichiers protégés par un fichier-clé ne sont pas encore pris en charge : exporte-les en XML depuis KeePass.</p>
+      <label class="filepick">🔑 {kdbx.keyfileName ? `Fichier-clé : ${kdbx.keyfileName}` : "Ajouter un fichier-clé (si ta base en utilise un)"}<input type="file" hidden onchange={pickKeyfile} /></label>
+      <p class="muted small">Avec un fichier-clé, le mot de passe peut rester vide si ta base n'en a pas.</p>
       <div class="row" style="justify-content:flex-end;margin-top:14px">
         <button type="button" class="ghost" onclick={() => (kdbx = null)}>Annuler</button>
         <button class="primary" disabled={kdbx.busy}>{kdbx.busy ? "Ouverture…" : "Importer"}</button>
@@ -488,10 +521,15 @@
       <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" bind:checked={autostart} onchange={toggleAutostart} /> Lancer Coffre-fort au démarrage de Windows</label>
       <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" bind:checked={closeToTray} onchange={toggleCloseToTray} /> La croix réduit Coffre-fort dans la zone de notification (l'extension continue de remplir)</label>
       <p class="muted small">Pour quitter vraiment : clic droit sur l'icône de la zone de notification › Quitter.</p>
-      <p class="muted">Raccourcis disponibles partout :</p>
+      <p class="muted">Raccourcis disponibles partout (clique dans une case puis appuie sur la combinaison voulue) :</p>
+      <form class="keys" onsubmit={saveKeys}>
+        <label for="k-quick">Afficher Coffre-fort et rechercher</label>
+        <input id="k-quick" class="mono" value={keys.quick} onkeydown={(e) => captureKey(e, "quick")} readonly />
+        <label for="k-auto">Saisie automatique dans l'application active (identifiant, Tab, mot de passe, Entrée)</label>
+        <input id="k-auto" class="mono" value={keys.autotype} onkeydown={(e) => captureKey(e, "autotype")} readonly />
+        <div class="row" style="margin-top:8px"><button class="primary">Enregistrer les raccourcis</button><button type="button" class="ghost" onclick={() => (keys = { quick: "Ctrl+Shift+Space", autotype: "Ctrl+Alt+A" })}>Valeurs par défaut</button></div>
+      </form>
       <ul class="muted">
-        <li><b>Ctrl+Maj+Espace</b> : afficher Coffre-fort et rechercher</li>
-        <li><b>Ctrl+Alt+A</b> : saisie automatique dans l'application active (identifiant, Tab, mot de passe, Entrée)</li>
         <li><b>Clic sur l'icône</b> de la zone de notification : mini-fenêtre de recherche rapide (double-clic : fenêtre complète)</li>
       </ul>
       <p class="muted">Dans l'application : <b>Ctrl+K</b> palette de commandes (chercher, copier, ouvrir sans la souris), <b>Ctrl+A</b> tout sélectionner, <b>Suppr</b> mettre à la corbeille, <b>flèches</b> pour parcourir, <b>Espace</b> pour sélectionner, <b>Ctrl+F</b> rechercher, <b>Ctrl+N</b> nouvelle entrée, <b>Ctrl+L</b> verrouiller, <b>Ctrl+G</b> générateur, <b>Ctrl+,</b> réglages, <b>Échap</b> fermer le panneau ; sur une entrée ouverte, <b>Ctrl+B</b> copie l'identifiant, <b>Ctrl+C</b> (sans texte sélectionné) le mot de passe, <b>Ctrl+T</b> le code 2FA, <b>Ctrl+E</b> modifie.</p>
@@ -544,4 +582,5 @@
   .sw.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg2) inset; }
   .check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 14px; margin-top: 12px; }
   .check input { width: auto; }
+  .filepick { display: block; margin-top: 12px; cursor: pointer; color: var(--accent); font-size: 14px; }
 </style>
