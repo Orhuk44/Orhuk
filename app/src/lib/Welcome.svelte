@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { call, notify, copyText } from "../api.svelte.js";
   import { trap } from "./a11y.js";
+  import { enable as enableAutostart } from "@tauri-apps/plugin-autostart";
   let { onGo, onClose, onChanged } = $props();
 
   let desktop = $state(true);
@@ -12,6 +13,9 @@
   let bio = $state(null);
   let imported = $state(null);
   let fileInput = $state();
+  // Démarrage avec Windows : proposé coché, pour que l'extension marche toujours.
+  let autostart = $state(true);
+  const applyAutostart = () => { if (desktop && autostart) enableAutostart().catch(() => {}); };
 
   onMount(async () => {
     try { desktop = await call("is_desktop"); } catch {}
@@ -32,10 +36,12 @@
   const cur = $derived(steps[step]);
 
   function finish() {
+    applyAutostart();
     localStorage.setItem("bienvenue", "faite");
     onClose();
   }
   function go(view, section) {
+    applyAutostart();
     localStorage.setItem("bienvenue", "faite");
     onGo(view, section);
   }
@@ -133,6 +139,7 @@
               <button class="primary" onclick={makeToken}>Créer un jeton d'appairage</button>
             {/if}
           </div>
+          <label class="auto"><input type="checkbox" bind:checked={autostart} /> Lancer Coffre-fort au démarrage de Windows (recommandé : l'extension fonctionne dès l'allumage)</label>
         {:else if cur.id === "autofill"}
           <p>Coffre-fort peut proposer tes identifiants dans les applications et le navigateur du téléphone.</p>
           <button class="primary" onclick={() => call("autofill_settings").catch((e) => notify(e, "error"))}>📱 Choisir Coffre-fort comme service de remplissage</button>
@@ -164,6 +171,8 @@
 </div>
 
 <style>
+  .auto { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 14px; color: var(--text); }
+  .auto input { width: auto; }
   .wiz { width: min(560px, 94vw); max-height: 92vh; overflow: auto; }
   .dots { display: flex; gap: 6px; justify-content: center; margin-bottom: 8px; }
   .dots span { width: 8px; height: 8px; border-radius: 99px; background: var(--line); transition: width .25s, background .25s; }

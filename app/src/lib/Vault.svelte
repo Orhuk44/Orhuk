@@ -31,6 +31,7 @@
   let layout = $state(localStorage.getItem("layout") || "tiles");
   let syncing = $state(false);
   let hasSync = $state(false);
+  let lastAutoSync = 0;
   let searchEl = $state();
   let palette = $state(false);
   let welcome = $state(localStorage.getItem("bienvenue") === "a-faire");
@@ -228,7 +229,7 @@
       const s = await call("get_settings");
       const st = await call("status");
       hasSync = !!s.sync_repo;
-      if (hasSync) sync(true);
+      if (hasSync) { sync(true); lastAutoSync = Date.now(); }
       healthCheck(st.vault_name);
       dailyUpdateCheck();
     })();
@@ -238,12 +239,18 @@
       setTimeout(() => searchEl?.focus(), 50);
     });
     const un2 = listen("vault-changed", load);
+    // Synchro automatique : toutes les 15 minutes, et au retour sur l'app
+    // (téléphone sorti de veille, fenêtre rouverte) si la dernière date d'il y a plus de 2 minutes.
+    const autoSync = (minMs) => { if (hasSync && Date.now() - lastAutoSync > minMs) { lastAutoSync = Date.now(); sync(true); } };
+    const syncTimer = setInterval(() => autoSync(14 * 60 * 1000), 60 * 1000);
+    const onVisible = () => { if (!document.hidden) autoSync(2 * 60 * 1000); };
+    document.addEventListener("visibilitychange", onVisible);
     // Widget ou tuile Android : ouvrir directement la recherche rapide.
     const checkAction = () => { if (!document.hidden) call("launch_action").then((a) => { if (a === "search") { welcome = false; palette = true; } }).catch(() => {}); };
     checkAction();
     document.addEventListener("visibilitychange", checkAction);
     const un3 = listen("autotype-choose", (ev) => (autotype = { ...ev.payload, query: "" }));
-    return () => { un.then((f) => f()); un2.then((f) => f()); un3.then((f) => f()); document.removeEventListener("visibilitychange", checkAction); };
+    return () => { un.then((f) => f()); un2.then((f) => f()); un3.then((f) => f()); document.removeEventListener("visibilitychange", checkAction); document.removeEventListener("visibilitychange", onVisible); clearInterval(syncTimer); };
   });
 
   $effect(() => {

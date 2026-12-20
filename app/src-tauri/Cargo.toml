@@ -34,6 +34,7 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 rqrr = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 tauri-plugin-notification = "2"
+tauri-plugin-fs = "2"
 ssh-key = { version = "0.6", features = ["ed25519", "rsa", "p256", "encryption", "std"] }
 signature = "2"
 ssh-encoding = "0.2"

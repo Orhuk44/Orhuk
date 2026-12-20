@@ -228,11 +228,19 @@
   async function clearPin() { await call("pin_clear"); notify("Code PIN désactivé"); await loadStatus(); }
 
   let autostart = $state(false);
+  let closeToTray = $state(true);
   onMount(async () => {
     if (await call("is_desktop")) {
       try { autostart = await isEnabled(); } catch {}
+      try { closeToTray = (await call("prefs_get")).close_to_tray; } catch {}
     }
   });
+  async function toggleCloseToTray() {
+    try { await call("prefs_set", { closeToTray }); } catch (e) { notify(e, "error"); closeToTray = !closeToTray; }
+  }
+  async function copyDiag() {
+    try { await copyText(await call("diag_get"), "Journal de diagnostic copié"); } catch (e) { notify(e, "error"); }
+  }
   async function toggleAutostart() {
     try {
       if (autostart) await enable(); else await disable();
@@ -478,6 +486,8 @@
     <section class="card">
       <h3>Windows</h3>
       <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" bind:checked={autostart} onchange={toggleAutostart} /> Lancer Coffre-fort au démarrage de Windows</label>
+      <label class="row" style="color:var(--text);font-size:14px"><input type="checkbox" style="width:auto" bind:checked={closeToTray} onchange={toggleCloseToTray} /> La croix réduit Coffre-fort dans la zone de notification (l'extension continue de remplir)</label>
+      <p class="muted small">Pour quitter vraiment : clic droit sur l'icône de la zone de notification › Quitter.</p>
       <p class="muted">Raccourcis disponibles partout :</p>
       <ul class="muted">
         <li><b>Ctrl+Maj+Espace</b> : afficher Coffre-fort et rechercher</li>
@@ -514,7 +524,9 @@
         <button class="primary" disabled={!!updating} onclick={updateNow}>{updating || "Rechercher une mise à jour"}</button>
       {/if}
       <button onclick={() => call("open_releases")}>Page des versions</button>
+      <button class="ghost" onclick={copyDiag}>Copier le journal de diagnostic</button>
     </div>
+    <p class="muted small">Le journal ne contient que les erreurs rencontrées, jamais tes mots de passe : colle-le pour décrire un problème.</p>
   </section>
 </div>
 {/if}

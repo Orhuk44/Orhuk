@@ -481,15 +481,15 @@ pub fn import_text(state: State<AppState>, content: String) -> R<ImportResult> {
 }
 
 #[tauri::command]
-pub fn export_csv(state: State<AppState>, path: String) -> R<()> {
+pub fn export_csv(app: tauri::AppHandle, state: State<AppState>, path: String) -> R<()> {
     let csv = state.0.with_vault(|v| import::export_csv(&v.data).map_err(e))?;
-    std::fs::write(path, csv).map_err(e)
+    crate::files::write_out(&app, &path, csv.as_bytes())
 }
 
 #[tauri::command]
-pub fn export_backup(state: State<AppState>, path: String) -> R<()> {
+pub fn export_backup(app: tauri::AppHandle, state: State<AppState>, path: String) -> R<()> {
     let enc = state.0.with_vault(|v| v.seal().map_err(e))?;
-    std::fs::write(path, enc.to_json().map_err(e)?).map_err(e)
+    crate::files::write_out(&app, &path, enc.to_json().map_err(e)?.as_bytes())
 }
 
 #[derive(Serialize, Deserialize)]

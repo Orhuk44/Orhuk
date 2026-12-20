@@ -9,6 +9,7 @@ export const toast = $state({ text: "", hint: "", kind: "info", id: 0 });
 
 export function notify(text, kind = "info") {
   if (kind === "error") {
+    invoke("diag_log", { message: String(text) }).catch(() => {});
     const x = explain(text);
     toast.text = x.text;
     toast.hint = x.hint;

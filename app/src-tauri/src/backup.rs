@@ -58,6 +58,7 @@ pub fn run(s: &Inner, force: bool) -> Result<Option<String>, String> {
     let stamp = date_stamp(now_ms());
     let dest = dir.join(format!("{prefix}{stamp}.cfv"));
     std::fs::copy(&src, &dest).map_err(|e| format!("Sauvegarde impossible : {e}"))?;
+    verify(&src, &dest)?;
     // Rotation : les noms datés se trient chronologiquement.
     let mut olds: Vec<_> = std::fs::read_dir(&dir)
         .map_err(|e| e.to_string())?
@@ -75,6 +76,22 @@ pub fn run(s: &Inner, force: bool) -> Result<Option<String>, String> {
     c.last = now_ms();
     store(s, &c)?;
     Ok(Some(dest.to_string_lossy().to_string()))
+}
+
+/// Relit la copie : identique à l'original et lisible comme un coffre.
+/// Une copie abîmée (disque plein, clé USB retirée) est supprimée.
+fn verify(src: &std::path::Path, dest: &std::path::Path) -> Result<(), String> {
+    let ok = match (std::fs::read(src), std::fs::read(dest)) {
+        (Ok(a), Ok(b)) => a == b && std::str::from_utf8(&b).ok().and_then(|t| vault_core::EncryptedVault::from_json(t).ok()).is_some(),
+        _ => false,
+    };
+    if ok {
+        Ok(())
+    } else {
+        let _ = std::fs::remove_file(dest);
+        crate::diag::log("sauvegarde", "copie illisible après écriture, supprimée");
+        Err("La sauvegarde écrite est illisible (disque plein ou retiré ?) : elle a été supprimée".into())
+    }
 }
 
 /// AAAA-MM-JJ à partir d'un horodatage en millisecondes (UTC).
@@ -125,7 +142,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let st = crate::state::AppState::new(dir.clone());
-        std::fs::write(st.0.vault_path(), "{}").unwrap();
+        let mut v = vault_core::UnlockedVault::create_with("Cheval-Batterie-Agrafe-42!", vault_core::KdfParams::with_cost(8 * 1024, 1, 1)).unwrap();
+        std::fs::write(st.0.vault_path(), v.seal().unwrap().to_json().unwrap()).unwrap();
         super::store(&st.0, &super::BackupConfig { dir: Some(out.to_string_lossy().into()), keep: 2, last: 0 }).unwrap();
         for d in ["2020-01-01", "2020-01-02", "2020-01-03"] {
             std::fs::create_dir_all(&out).unwrap();
@@ -137,6 +155,9 @@ mod tests {
         names.sort();
         assert_eq!(names.len(), 2);
         assert!(names[0].contains("2020-01-03"));
+        // Une copie qui ne relit pas comme un coffre est refusée et supprimée.
+        std::fs::write(st.0.vault_path(), "{}").unwrap();
+        assert!(super::run(&st.0, true).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -1,6 +1,7 @@
 <script>
   import { onMount } from "svelte";
   import { call } from "../api.svelte.js";
+  import { listen } from "@tauri-apps/api/event";
   import Strength from "./Strength.svelte";
   import ErrorBox from "./ErrorBox.svelte";
   import VaultSwitcher from "./VaultSwitcher.svelte";
@@ -22,6 +23,11 @@
     try { bio = await call("bio_status"); } catch { bio = null; }
     // Seulement au lancement de l'app, pas après chaque verrouillage.
     if (bio?.enabled && bio.available && !window.__bioTried) { window.__bioTried = true; unlockBio(); }
+  });
+  // L'extension a besoin du coffre : la fenêtre vient d'être affichée pour ça.
+  onMount(() => {
+    const un = listen("unlock-request", () => { if (bio?.enabled && bio.available && !busy) unlockBio(); });
+    return () => un.then((f) => f());
   });
   const submitPw = (e) => { e.preventDefault(); run(() => call("unlock", { password: pw, totpCode: status.totp_required ? code : null })); };
   const submitPin = (e) => { e.preventDefault(); run(async () => { try { await call("unlock_pin", { pin }); } finally { pin = ""; } }); };

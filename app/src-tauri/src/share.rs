@@ -53,7 +53,7 @@ fn row(rows: &mut Vec<Row>, label: &str, value: &str, secret: bool) {
 }
 
 #[tauri::command]
-pub fn share_entry(state: State<AppState>, id: Uuid, options: ShareOptions, path: String) -> Result<ShareResult, String> {
+pub fn share_entry(app: tauri::AppHandle, state: State<AppState>, id: Uuid, options: ShareOptions, path: String) -> Result<ShareResult, String> {
     let payload = state.0.with_vault(|v| {
         let x = v.data.get(id).ok_or_else(|| "Entrée introuvable".to_string())?;
         let mut rows = Vec::new();
@@ -113,7 +113,7 @@ pub fn share_entry(state: State<AppState>, id: Uuid, options: ShareOptions, path
     let html = seal_html(&plain, &passphrase, ITERATIONS);
     plain.zeroize();
     let html = html?;
-    std::fs::write(&path, html).map_err(|e| e.to_string())?;
+    crate::files::write_out(&app, &path, html.as_bytes())?;
     Ok(ShareResult { passphrase })
 }
 

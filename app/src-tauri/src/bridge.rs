@@ -56,6 +56,13 @@ pub fn start(state: AppState, app: tauri::AppHandle) {
                 use tauri::Emitter;
                 let _ = app.emit("vault-changed", ());
             }
+            // L'extension a trouvé le coffre verrouillé : on montre la fenêtre
+            // de déverrouillage (Windows Hello se lance tout seul s'il est activé).
+            if req.url() == "/show" && code == 200 {
+                use tauri::Emitter;
+                crate::show_main(&app);
+                let _ = app.emit("unlock-request", ());
+            }
             let resp = tiny_http::Response::from_string(body.to_string())
                 .with_status_code(code)
                 .with_header("Content-Type: application/json".parse::<tiny_http::Header>().unwrap());
@@ -90,6 +97,9 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
     let body: Value = serde_json::from_str(&raw).unwrap_or(json!({}));
     let path = req.url().to_string();
 
+    if path == "/show" {
+        return (200, json!({"ok": true}));
+    }
     if path == "/save" {
         return save_login(s, &body);
     }

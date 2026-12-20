@@ -789,7 +789,7 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "coffre-fort"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -816,6 +816,7 @@ dependencies = [
  "tauri-plugin-biometric",
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-dialog",
+ "tauri-plugin-fs",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
@@ -5939,7 +5940,7 @@ dependencies = [
 
 [[package]]
 name = "vault-core"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",

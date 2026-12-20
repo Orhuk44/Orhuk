@@ -14,6 +14,9 @@ mod share;
 mod sshagent;
 mod sync;
 mod ux;
+mod prefs;
+mod diag;
+mod files;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -24,7 +27,8 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_fs::init());
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -42,15 +46,17 @@ pub fn run() {
             autoupdate::cleanup_old_exe();
             let dir = data_dir(app)?;
             std::fs::create_dir_all(&dir)?;
+            diag::init(&dir);
             let state = AppState::shared(dir);
             app.manage(state.clone());
             start_auto_lock(app.handle().clone(), state.clone());
             #[cfg(desktop)]
             {
                 sshagent::autostart(state.clone(), app.handle().clone());
-                bridge::start(state, app.handle().clone());
+                bridge::start(state.clone(), app.handle().clone());
                 register_global_shortcut(app)?;
                 build_tray(app)?;
+                close_to_tray(app, state.clone());
             }
             Ok(())
         })
@@ -146,6 +152,10 @@ pub fn run() {
             ux::fix_begin,
             ux::fix_commit,
             ux::launch_action,
+            prefs::prefs_get,
+            prefs::prefs_set,
+            diag::diag_log,
+            diag::diag_get,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Coffre-fort");
@@ -178,6 +188,46 @@ fn register_global_shortcut(app: &mut tauri::App) -> Result<(), Box<dyn std::err
     let _ = app.global_shortcut().register(quick);
     let _ = app.global_shortcut().register(autotype);
     Ok(())
+}
+
+/// La croix range l'app dans la zone de notification (l'extension continue
+/// de fonctionner) ; « Quitter » reste dans le menu de l'icône.
+#[cfg(desktop)]
+fn close_to_tray(app: &mut tauri::App, state: AppState) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    let w2 = w.clone();
+    let handle = app.handle().clone();
+    w.on_window_event(move |ev| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+            let mut p = prefs::load(&state.0);
+            if !p.close_to_tray {
+                return;
+            }
+            api.prevent_close();
+            let _ = w2.hide();
+            if !p.close_hint_shown {
+                use tauri_plugin_notification::NotificationExt;
+                let _ = handle
+                    .notification()
+                    .builder()
+                    .title("Coffre-fort reste ouvert")
+                    .body("Il continue de remplir tes mots de passe depuis la zone de notification. Pour le fermer vraiment : clic droit sur l'icône › Quitter.")
+                    .show();
+                p.close_hint_shown = true;
+                let _ = prefs::store(&state.0, &p);
+            }
+        }
+    });
+}
+
+/// Affiche la fenêtre principale au premier plan.
+#[cfg(desktop)]
+pub fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
 }
 
 /// Verrouille le coffre après la durée d'inactivité réglée.

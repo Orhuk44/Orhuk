@@ -87,6 +87,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const res = await api("/logins", { url, strict: true });
           return reply({ ...res, autofill, offerSave });
         }
+        case "unlock":
+          return reply(await api("/show"));
+        case "status":
+          return reply(await api("/status"));
         case "never": {
           const h = hostOf(url);
           const list = await neverList();

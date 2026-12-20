@@ -89,6 +89,21 @@ Ordre proposé : d'abord ce qui sert tous les jours, ensuite les gros chantiers.
 - ✅ 1.9 Extension : nouveau popup (comptes du site, recherche dans tout le coffre, générateur réglable), mise à jour proposée après un changement de mot de passe, « Ne jamais proposer sur ce site », remplissage en un clic des formulaires en plusieurs étapes
 - ✅ 2.0 Finitions : animations douces (désactivables), compte à rebours visible après une copie avec « Effacer maintenant », thèmes (clair, sombre, système, OLED, contraste élevé), couleurs d'accent, taille du texte, mode compact, accessibilité (lecteur d'écran, focus visible, navigation au clavier dans la grille et les fenêtres), centre de sécurité avec plan d'action et « Corriger en 1 clic », Android : balayage pour copier, widget d'écran d'accueil et tuile des réglages rapides
 
+## 2.1 → 3.0 (feuille de route du 20 décembre 2026)
+Inspirée des nouveautés 2025-2026 de Bitwarden, 1Password, Proton Pass, KeePassXC, Dashlane et Apple Passwords.
+
+- ✅ 2.1 Mise à jour automatique (PC portable, PC installé, Android)
+- ✅ 2.2 Toujours disponible : la croix range l'app dans la zone de notification (option), démarrage avec Windows proposé dans l'assistant, l'extension ouvre la fenêtre de déverrouillage quand le coffre est verrouillé, synchro automatique toutes les 15 minutes et au retour sur l'app, export et partage depuis le téléphone, sauvegardes relues après écriture, journal de diagnostic
+- ⬜ 2.3 Organisation : archivage, historique du générateur (30 jours), alerte d'entrée incomplète, aperçu des pièces jointes, types Wi-Fi / licence / pièce d'identité, raccourcis personnalisables, fichier-clé KeePass
+- ⬜ 2.4 Remplissage précis : règles de mot de passe par site, iFrames, HTTP Basic Auth, champs liés uniquement, passkey proposée en premier, code 2FA copié après remplissage, enregistrer depuis le menu
+- ⬜ 2.5 Identité : alias e-mail (SimpleLogin, addy.io), sites proposant la 2FA (2fa.directory), alerte anti-hameçonnage, génération de clés SSH, mode voyage
+- ⬜ 2.6 Import/export FIDO CXF, passkeys Android (Credential Manager)
+- ⬜ 2.7 Déverrouillage par clé de sécurité FIDO2 (YubiKey, hmac-secret) sur Windows
+- ⬜ 2.8 Partage par lien (page statique, clé dans le #, expiration)
+- ⬜ 2.9 Outil en ligne de commande `coffre` avec approbation dans l'app, journal des accès
+- ⬜ 3.0 Format de coffre v3 (entrées chiffrées séparément, fusion sans conflit), coffres partagés à clés publiques (X25519 + ML-KEM), accès d'urgence avec délai (GitHub Actions)
+- Plus tard, à la demande : mise à jour automatique de l'extension
+
 ## Nouvelles idées (recherche de décembre 2026)
 - ⬜ Sites qui proposent la 2FA alors que tu ne l'as pas activée (liste publique 2fa.directory)
 - ⬜ Alias e-mail à l'inscription (SimpleLogin ou addy.io, avec ta clé) pour ne jamais donner ta vraie adresse

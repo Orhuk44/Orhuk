@@ -135,7 +135,7 @@
     if (kind === "user" || kind === "pw" || kind === "newpw" || kind === "otp") {
       if (!cache || cache.locked || cache.error) cache = await send({ type: "logins" });
       if (cache.never) return [];
-      if (cache.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => { cache = null; })];
+      if (cache.locked) return [lockedItem()];
       if (cache.error) return [];
       const logins = cache.logins || [];
       if (kind === "otp") {
@@ -165,7 +165,7 @@
     }
     if (kind === "identity" || (kind === "user" && !el.form?.querySelector('input[type="password"]'))) {
       const r = await send({ type: "identities" });
-      if (r.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => {})];
+      if (r.locked) return [lockedItem()];
       for (const i of r.identities || [])
         out.push(item(`🪪 ${i.title}`, [i.name, i.email].filter(Boolean).join(" · "), async () => {
           const id = await send({ type: "identity", id: i.id });
@@ -175,7 +175,7 @@
     }
     if (kind === "card") {
       const r = await send({ type: "cards" });
-      if (r.locked) return [item("🔒 Coffre-fort est verrouillé", "Déverrouille l'application puis reclique dans le champ", () => {})];
+      if (r.locked) return [lockedItem()];
       for (const c of r.cards || [])
         out.push(item(`💳 ${c.title}`, [c.holder, c.last4 && `•••• ${c.last4}`].filter(Boolean).join(" · "), async () => {
           const card = await send({ type: "card", id: c.id });
@@ -184,6 +184,23 @@
       return out;
     }
     return out;
+  }
+
+  // Coffre verrouillé : un clic affiche la fenêtre de déverrouillage de l'app
+  // (Windows Hello se lance tout seul), puis le menu revient dès que c'est fait.
+  function lockedItem() {
+    return item("🔒 Coffre-fort est verrouillé", "Cliquer pour déverrouiller", async (t) => {
+      cache = null;
+      const r = await send({ type: "unlock" });
+      if (r.error) return;
+      for (let i = 0; i < 60; i++) {
+        await new Promise((res) => setTimeout(res, 1000));
+        const st = await send({ type: "status" });
+        if (st.error || st.locked) continue;
+        if (t && document.contains(t)) { t.focus(); openFor(t); }
+        return;
+      }
+    });
   }
 
   function neverItem() {
