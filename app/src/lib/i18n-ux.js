@@ -1,6 +1,14 @@
 // Traductions anglaises des écrans ajoutés en 2.0 (assistant, palette,
 // mini-fenêtre, apparence, centre de sécurité, messages d'erreur).
 export const EN_UX = {
+  // Mise à jour automatique (2.1)
+  "Mise à jour prête": "Update ready",
+  "Installer": "Install",
+  "Installation…": "Installing…",
+  "Redémarrer maintenant": "Restart now",
+  "Plus tard": "Later",
+  "Télécharger et préparer les mises à jour automatiquement": "Download and prepare updates automatically",
+  "Autorise Coffre-fort à installer des applications, puis reviens et appuie à nouveau sur « Installer »": "Allow Coffre-fort to install apps, then come back and tap « Install » again",
   // Assistant de bienvenue
   "Bienvenue dans Coffre-fort": "Welcome to Coffre-fort",
   "Récupérer tes mots de passe": "Bring your passwords",
@@ -228,6 +236,17 @@ export const EN_UX = {
 };
 
 export const PATTERNS_UX = [
+  // Mise à jour automatique (2.1)
+  [/^Coffre-fort (\S+) est installée : elle sera utilisée au prochain démarrage\.$/, "Coffre-fort $1 is installed: it will be used at the next start."],
+  [/^Coffre-fort (\S+) est téléchargée : appuie sur « Installer » pour la mettre en place\.$/, "Coffre-fort $1 is downloaded: tap « Install » to set it up."],
+  [/^Coffre-fort (\S+) est téléchargée : redémarre l'app pour l'installer\.$/, "Coffre-fort $1 is downloaded: restart the app to install it."],
+  [/^Coffre-fort (\S+) est installée et sera utilisée au prochain démarrage\.$/, "Coffre-fort $1 is installed and will be used at the next start."],
+  [/^Coffre-fort (\S+) est prête à être installée\.$/, "Coffre-fort $1 is ready to install."],
+  [/^Coffre-fort (\S+) est prête : redémarre pour l'installer\.$/, "Coffre-fort $1 is ready: restart to install it."],
+  [/^Installer la version (\S+)$/, "Install version $1"],
+  [/^Redémarrer sur la version (\S+)$/, "Restart on version $1"],
+  [/^Mise à jour impossible : (.+)$/, "Update failed: $1"],
+  [/^Mise à jour automatique impossible \((.+)\) : télécharge-la depuis la page des versions$/, "Automatic update failed ($1): download it from the releases page"],
   [/^Étape (\d+) sur (\d+)$/, "Step $1 of $2"],
   [/^· effacé dans (\d+) s$/, "· cleared in $1 s"],
   [/^(.+) activé$/, "$1 enabled"],

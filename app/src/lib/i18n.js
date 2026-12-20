@@ -548,7 +548,7 @@ const PATTERNS = [
   [/^✅ (\d+) parts sur (\d+) : (.*) \(créé le (.*)\)\.$/, "✅ $1 of $2 shares: $3 (created on $4)."],
   [/^(\d+) mots? de passe analysés?\. Corrige d'abord les mots de passe réutilisés : une seule fuite suffit à ouvrir tous les comptes qui le partagent\.$/, "$1 password(s) analysed. Fix reused passwords first: a single breach is enough to open every account that shares them."],
   [/^Vérifie si les adresses e-mail de tes identifiants et identités apparaissent dans des fuites de sites\. Les adresses \(jamais les mots de passe\) sont envoyées à (.*)\.$/, (m, x) => "Checks whether the email addresses of your logins and identities appear in site breaches. The addresses (never the passwords) are sent to " + tr(x) + "."],
-  [/^\. L'app vérifie les nouvelles versions une fois par jour\./, ". The app checks for new versions once a day. On the installed Windows version, the update installs itself; on Android and with the portable exe, the download page opens. Your vault is kept."],
+  [/^\. L'app cherche les nouvelles versions au démarrage/, ". The app looks for new versions at startup and then every 6 hours, downloads them and checks their signature by itself. On Windows (installed or portable), the new version is used at the next start; on Android, just tap « Install ». Your vault is kept."],
   [/^Cette part ne permet rien seule\. Avec$/, "This share is useless on its own. With"],
   [/^(.+?) : (\d+) importé\(s\), (\d+) ignoré\(s\)$/, "$1: $2 imported, $3 skipped"],
   [/^Nom du proche (\d+)$/, "Name of person $1"],

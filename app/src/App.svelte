@@ -6,6 +6,7 @@
   import Unlock from "./lib/Unlock.svelte";
   import Vault from "./lib/Vault.svelte";
   import ClipIndicator from "./lib/ClipIndicator.svelte";
+  import UpdateBanner from "./lib/UpdateBanner.svelte";
 
   let status = $state(null);
 
@@ -41,6 +42,7 @@
 {/if}
 
 <ClipIndicator />
+<UpdateBanner />
 {#if toast.text}
   {#key toast.id}
     <div class="toast {toast.kind}" role={toast.kind === "error" ? "alert" : "status"} aria-live="polite">

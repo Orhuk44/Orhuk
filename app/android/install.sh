@@ -25,6 +25,18 @@ i = s.rindex("</application>")
 open(m, "w").write(s[:i] + snip + "    " + s[i:])
 PY
 fi
+if ! grep -q REQUEST_INSTALL_PACKAGES "$M"; then
+  # Permission de lancer l'installeur pour les mises à jour intégrées.
+  python3 - "$M" <<'PY'
+import sys
+m = sys.argv[1]
+s = open(m).read()
+i = s.index("<application")
+open(m, "w").write(s[:i] + '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    ' + s[i:])
+PY
+fi
 grep -q CoffreAutofillService "$M"
+grep -q REQUEST_INSTALL_PACKAGES "$M"
+grep -q CoffreFileProvider "$M"
 grep -q CoffreTile "$M"
 echo "Service de saisie automatique, widget et tuile ajoutés."
