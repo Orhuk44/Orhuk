@@ -126,6 +126,97 @@ impl Header {
     pub fn has_emergency(&self) -> bool {
         self.keys.iter().any(|k| k.kind == "emergency")
     }
+
+    /// Membres d'un coffre partagé (clé de données chiffrée pour leur identité).
+    pub fn members(&self) -> Vec<Member> {
+        self.keys
+            .iter()
+            .filter(|k| k.kind == "member")
+            .filter_map(|k| B64.decode(&k.ciphertext).ok().and_then(|b| serde_json::from_slice(&b).ok()))
+            .collect()
+    }
+
+    /// Accès d'urgence avec délai (un par proche).
+    pub fn delayed(&self) -> Vec<Delayed> {
+        self.keys
+            .iter()
+            .filter(|k| k.kind == "delayed")
+            .filter_map(|k| B64.decode(&k.ciphertext).ok().and_then(|b| serde_json::from_slice(&b).ok()))
+            .collect()
+    }
+}
+
+/// Membre d'un coffre partagé. Rangé en JSON dans le champ `ciphertext` d'une
+/// enveloppe « member », pour que les anciennes versions de l'app le conservent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Member {
+    pub name: String,
+    pub fingerprint: String,
+    /// Code de partage du membre (pour lui rechiffrer la clé après un changement).
+    pub public: String,
+    pub sealed: crate::pki::Sealed,
+    pub added: i64,
+    /// HMAC par la clé de données : l'en-tête n'étant pas chiffré, il empêche
+    /// quelqu'un qui peut écrire dans le dépôt (sans la clé) de remplacer le
+    /// code d'un membre pour recevoir la prochaine clé.
+    #[serde(default)]
+    pub mac: String,
+}
+
+fn hmac(key: &Key, parts: &[&[u8]]) -> Vec<u8> {
+    use hmac::Mac;
+    let mut m = <hmac::Hmac<Sha256> as Mac>::new_from_slice(key.as_bytes()).expect("clé HMAC");
+    for p in parts {
+        m.update(&(p.len() as u64).to_be_bytes());
+        m.update(p);
+    }
+    m.finalize().into_bytes().to_vec()
+}
+
+fn member_mac(key: &Key, m: &Member) -> String {
+    B64.encode(hmac(key, &[b"coffre-fort/member-mac/v1", m.fingerprint.as_bytes(), m.public.as_bytes(), m.name.as_bytes()]))
+}
+
+/// Preuve qu'un changement de clé vient de quelqu'un qui connaissait l'ancienne.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct Rotation {
+    new_key: String,
+    mac: String,
+}
+
+fn key_id(k: &Key) -> String {
+    B64.encode(Sha256::digest([b"coffre-fort/key-id/v1:".as_slice(), k.as_bytes()].concat()))
+}
+
+/// Accès d'urgence avec délai pour un proche.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Delayed {
+    pub name: String,
+    /// Compte GitHub du proche (c'est lui qui ouvre la demande).
+    pub login: String,
+    pub fingerprint: String,
+    pub days: u32,
+    pub wrap: WrappedKey,
+    pub added: i64,
+}
+
+fn member_aad(fp: &str) -> String {
+    format!("coffre-fort/member/v1:{fp}")
+}
+
+fn delayed_aad(fp: &str) -> String {
+    format!("coffre-fort/delayed/v1:{fp}")
+}
+
+fn delayed_kek(secret: &[u8]) -> Key {
+    let mut h = Sha256::new();
+    h.update(b"coffre-fort/delayed-kek/v1:");
+    h.update(secret);
+    Key(h.finalize().into())
+}
+
+fn json_wrap<T: Serialize>(kind: &str, v: &T) -> Result<WrappedKey> {
+    Ok(WrappedKey { kind: kind.into(), kdf: None, nonce: String::new(), ciphertext: B64.encode(serde_json::to_vec(v)?) })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -214,6 +305,45 @@ impl EncryptedVault {
         let kek = emergency_kek(&secret);
         secret.zeroize();
         let data_key = unwrap(&kek, w).map_err(|_| Error::Invalid("ces parts ne correspondent pas à ce coffre (ou ne sont pas assez nombreuses)".into()))?;
+        let data = self.decrypt_payload(&data_key)?;
+        Ok(UnlockedVault { header: self.header.clone(), data_key, data })
+    }
+
+    /// Déchiffre avec l'identité personnelle d'un membre (coffre partagé).
+    pub fn unlock_with_identity(&self, id: &crate::pki::Identity) -> Result<UnlockedVault> {
+        let me = id.public()?.fingerprint();
+        let m = self
+            .header
+            .members()
+            .into_iter()
+            .find(|m| m.fingerprint == me)
+            .ok_or_else(|| Error::Invalid("tu n'es pas membre de ce coffre partagé".into()))?;
+        let mut raw = id.open(&m.sealed, member_aad(&m.fingerprint).as_bytes())?;
+        let data_key = Key::from_slice(&raw).ok_or_else(|| Error::Format("clé de données".into()));
+        raw.zeroize();
+        let data_key = data_key?;
+        let data = self.decrypt_payload(&data_key)?;
+        Ok(UnlockedVault { header: self.header.clone(), data_key, data })
+    }
+
+    /// Accès d'urgence avec délai : `released` est le secret publié par GitHub
+    /// Actions après le délai, chiffré pour l'identité du proche.
+    pub fn unlock_with_delayed(&self, id: &crate::pki::Identity, released: &str) -> Result<UnlockedVault> {
+        let sealed: crate::pki::Sealed = serde_json::from_slice(
+            &B64.decode(released.trim()).map_err(|_| Error::Invalid("texte de déblocage invalide (copie-le en entier)".into()))?,
+        )
+        .map_err(|_| Error::Invalid("texte de déblocage invalide".into()))?;
+        let me = id.public()?.fingerprint();
+        let mut secret = id.open(&sealed, delayed_aad(&me).as_bytes())?;
+        let kek = delayed_kek(&secret);
+        secret.zeroize();
+        let w = self
+            .header
+            .delayed()
+            .into_iter()
+            .find(|d| d.fingerprint == me)
+            .ok_or_else(|| Error::Invalid("aucun accès d'urgence pour toi dans ce coffre (il a peut-être été retiré)".into()))?;
+        let data_key = unwrap(&kek, &w.wrap).map_err(|_| Error::Invalid("ce texte ne correspond pas à ce coffre".into()))?;
         let data = self.decrypt_payload(&data_key)?;
         Ok(UnlockedVault { header: self.header.clone(), data_key, data })
     }
@@ -357,6 +487,102 @@ impl UnlockedVault {
         self.header.keys_changed = crate::now_ms();
     }
 
+    /// Ajoute (ou remplace) un membre à partir de son code de partage.
+    /// Renvoie son empreinte, à comparer de vive voix.
+    pub fn add_member(&mut self, name: &str, code: &str) -> Result<String> {
+        let p = crate::pki::PublicIdentity::from_code(code)?;
+        let fp = p.fingerprint();
+        let sealed = p.seal(self.data_key.as_bytes(), member_aad(&fp).as_bytes())?;
+        let mut m = Member { name: name.trim().to_string(), fingerprint: fp.clone(), public: p.code(), sealed, added: crate::now_ms(), mac: String::new() };
+        m.mac = member_mac(&self.data_key, &m);
+        self.drop_member_wrap(&fp);
+        self.header.keys.push(json_wrap("member", &m)?);
+        self.header.keys_changed = crate::now_ms();
+        Ok(fp)
+    }
+
+    /// Membres dont l'enregistrement a bien été écrit par un détenteur de la clé.
+    pub fn verified_members(&self) -> Vec<Member> {
+        self.header.members().into_iter().filter(|m| !m.mac.is_empty() && member_mac(&self.data_key, m) == m.mac).collect()
+    }
+
+    fn drop_member_wrap(&mut self, fp: &str) {
+        self.header.keys.retain(|k| {
+            k.kind != "member"
+                || B64.decode(&k.ciphertext).ok().and_then(|b| serde_json::from_slice::<Member>(&b).ok()).map(|m| m.fingerprint != fp).unwrap_or(true)
+        });
+    }
+
+    /// Retire un membre puis change la clé de données : il ne pourra pas lire les
+    /// versions suivantes. Le mot de passe du coffre (s'il en a un) est
+    /// réenveloppé ; la clé de récupération, les parts d'urgence et les accès
+    /// avec délai, qui protégeaient l'ancienne clé, sont supprimés.
+    pub fn remove_member(&mut self, fp: &str, password: Option<&str>) -> Result<()> {
+        if !self.verified_members().iter().any(|m| m.fingerprint == fp) {
+            return Err(Error::Invalid("membre inconnu".into()));
+        }
+        self.check_password(password)?;
+        self.drop_member_wrap(fp);
+        self.rotate_data_key(password)
+    }
+
+    /// Vérifie le mot de passe du coffre, s'il en a un.
+    fn check_password(&self, password: Option<&str>) -> Result<()> {
+        if let Some(w) = self.header.keys.iter().find(|k| k.kind == "password") {
+            let p = password.ok_or_else(|| Error::Invalid("le mot de passe de ce coffre est nécessaire".into()))?;
+            let kdf = w.kdf.as_ref().ok_or_else(|| Error::Format("KDF".into()))?;
+            unwrap(&kdf.derive(p)?, w).map_err(|_| Error::BadPassword)?;
+        }
+        Ok(())
+    }
+
+    /// Nouvelle clé de données, réenveloppée pour le mot de passe et les membres.
+    pub fn rotate_data_key(&mut self, password: Option<&str>) -> Result<()> {
+        self.check_password(password)?;
+        let pw = self.header.keys.iter().find(|k| k.kind == "password").cloned();
+        let members = self.verified_members();
+        let old = self.data_key.clone();
+        self.data_key = Key(crypto::random_bytes::<KEY_LEN>());
+        self.header.keys.clear();
+        let new_key = key_id(&self.data_key);
+        let mac = B64.encode(hmac(&old, &[b"coffre-fort/rotation/v1", new_key.as_bytes()]));
+        self.header.keys.push(json_wrap("rotation", &Rotation { new_key, mac })?);
+        if let (Some(w), Some(p)) = (pw, password) {
+            self.set_password(p, w.kdf.map(|k| k.fresh()).unwrap_or_else(KdfParams::new_default))?;
+        }
+        for m in members {
+            self.add_member(&m.name, &m.public)?;
+        }
+        self.data.settings.emergency = None;
+        self.header.keys_changed = crate::now_ms();
+        Ok(())
+    }
+
+    /// Crée un accès d'urgence avec délai pour un proche (son code de partage).
+    /// Renvoie le texte à confier à GitHub Actions (secret du dépôt), qui ne le
+    /// publiera qu'après `days` jours sans refus.
+    pub fn add_delayed(&mut self, name: &str, login: &str, code: &str, days: u32) -> Result<String> {
+        let p = crate::pki::PublicIdentity::from_code(code)?;
+        let fp = p.fingerprint();
+        let mut secret = crypto::random_bytes::<32>();
+        let wrap = wrap(&delayed_kek(&secret), &self.data_key, "delayed-inner", None);
+        let sealed = p.seal(&secret, delayed_aad(&fp).as_bytes());
+        secret.zeroize();
+        let d = Delayed { name: name.trim().into(), login: login.trim().into(), fingerprint: fp.clone(), days, wrap: wrap?, added: crate::now_ms() };
+        self.remove_delayed(&fp);
+        self.header.keys.push(json_wrap("delayed", &d)?);
+        self.header.keys_changed = crate::now_ms();
+        Ok(B64.encode(serde_json::to_vec(&sealed?)?))
+    }
+
+    pub fn remove_delayed(&mut self, fp: &str) {
+        self.header.keys.retain(|k| {
+            k.kind != "delayed"
+                || B64.decode(&k.ciphertext).ok().and_then(|b| serde_json::from_slice::<Delayed>(&b).ok()).map(|d| d.fingerprint != fp).unwrap_or(true)
+        });
+        self.header.keys_changed = crate::now_ms();
+    }
+
     /// Reprend les enveloppes d'une copie distante plus récente (mot de passe
     /// changé sur un autre appareil), à condition qu'elle ait la même clé de données.
     /// Renvoie vrai si les enveloppes distantes ont été adoptées.
@@ -370,6 +596,43 @@ impl UnlockedVault {
             return true;
         }
         false
+    }
+
+    /// Déchiffre une copie distante pour la fusionner. Si elle utilise une autre
+    /// clé de données (membre retiré sur un autre appareil) et que ses enveloppes
+    /// sont plus récentes, on adopte sa clé et ses enveloppes : l'enregistrement
+    /// suivant sera chiffré avec la nouvelle clé.
+    pub fn absorb(&mut self, other: &EncryptedVault, password: Option<&str>, identity: Option<&crate::pki::Identity>) -> Result<VaultData> {
+        if let Ok(d) = other.decrypt_payload(&self.data_key) {
+            return Ok(d);
+        }
+        let by_password = password.map(|p| other.unlock(p));
+        let rv = match (by_password, identity) {
+            (Some(Ok(rv)), _) => rv,
+            (_, Some(id)) => {
+                // Les codes de partage sont publics : n'importe qui pourrait
+                // fabriquer un « coffre » ouvrable par ce membre. On exige la
+                // preuve que la nouvelle clé a été choisie par un détenteur de l'ancienne.
+                let rv = other.unlock_with_identity(id)?;
+                let want = key_id(&rv.data_key);
+                let proven = other.header.keys.iter().filter(|k| k.kind == "rotation").any(|k| {
+                    B64.decode(&k.ciphertext).ok().and_then(|b| serde_json::from_slice::<Rotation>(&b).ok()).is_some_and(|r| {
+                        r.new_key == want && B64.decode(&r.mac).is_ok_and(|m| m == hmac(&self.data_key, &[b"coffre-fort/rotation/v1", want.as_bytes()]))
+                    })
+                });
+                if !proven {
+                    return Err(Error::Invalid("la copie en ligne du coffre partagé a une clé inconnue : demande au propriétaire".into()));
+                }
+                rv
+            }
+            _ => return Err(Error::BadPassword),
+        };
+        if other.header.keys_changed > self.header.keys_changed {
+            self.data_key = rv.data_key.clone();
+            self.header.keys = other.header.keys.clone();
+            self.header.keys_changed = other.header.keys_changed;
+        }
+        Ok(rv.data)
     }
 
     /// Déchiffre une copie distante (même clé de données, ou mot de passe fourni).
@@ -523,4 +786,65 @@ mod tests {
     fn short_master_refused() {
         assert!(UnlockedVault::create_with("court", fast()).is_err());
     }
+
+    #[test]
+    fn shared_vault_members_rotation_and_delayed_access() {
+        use crate::pki::Identity;
+        let fast = || KdfParams::with_cost(8 * 1024, 1, 1);
+        let alice = Identity::generate();
+        let bob = Identity::generate();
+        let carol = Identity::generate();
+        let mut v = UnlockedVault::create_with("mot-de-passe-partage", fast()).unwrap();
+        v.data.add(crate::model::EntryInput { title: "Netflix".into(), password: "n1".into(), ..Default::default() });
+        let fa = v.add_member("Alice", &alice.public().unwrap().code()).unwrap();
+        let fb = v.add_member("Bob", &bob.public().unwrap().code()).unwrap();
+        assert_eq!(v.header().members().len(), 2);
+        let enc = v.seal().unwrap();
+        // Une ancienne version relit et réenregistre le fichier sans perdre les membres.
+        let json = enc.to_json().unwrap();
+        let again = EncryptedVault::from_json(&json).unwrap();
+        assert_eq!(again.header.members().len(), 2);
+        assert_eq!(again.unlock_with_identity(&bob).unwrap().data.entries[0].title, "Netflix");
+        assert!(again.unlock_with_identity(&carol).is_err());
+
+        // Accès d'urgence avec délai pour Carol.
+        let released = v.add_delayed("Carol", "carol-gh", &carol.public().unwrap().code(), 7).unwrap();
+        let enc = v.seal().unwrap();
+        assert!(enc.unlock_with_delayed(&bob, &released).is_err(), "seulement pour Carol");
+        assert_eq!(enc.unlock_with_delayed(&carol, &released).unwrap().data.entries.len(), 1);
+
+        // Retrait de Bob : nouvelle clé de données.
+        assert!(v.remove_member(&fb, Some("mauvais-mot-de-passe")).is_err());
+        v.remove_member(&fb, Some("mot-de-passe-partage")).unwrap();
+        let enc = v.seal().unwrap();
+        assert!(enc.unlock_with_identity(&bob).is_err(), "Bob retiré");
+        assert!(enc.unlock_with_identity(&alice).is_ok());
+        assert!(enc.unlock("mot-de-passe-partage").is_ok());
+        assert!(enc.unlock_with_delayed(&carol, &released).is_err(), "accès avec délai supprimé à la rotation");
+        assert_eq!(enc.header.members().iter().map(|m| m.fingerprint.clone()).collect::<Vec<_>>(), vec![fa]);
+        // L'ancienne copie ne s'ouvre plus avec la nouvelle clé.
+        assert!(again.unlock_with_data_key(v.data_key()).is_err());
+        // L'appareil d'Alice (ancienne clé) fusionne la copie tournée avec son identité.
+        let mut old = again.unlock_with_identity(&alice).unwrap();
+        let rotated = v.seal().unwrap();
+        old.absorb(&rotated, None, Some(&alice)).unwrap();
+        assert_eq!(old.data_key().as_bytes(), v.data_key().as_bytes());
+        assert!(old.seal().unwrap().unlock_with_identity(&alice).is_ok());
+        // Un faux coffre fabriqué avec le code public d'Alice est refusé.
+        let mut forged = UnlockedVault::create_with("mot-de-passe-pirate", fast()).unwrap();
+        forged.add_member("Alice", &alice.public().unwrap().code()).unwrap();
+        forged.header.keys_changed = crate::now_ms() + 10_000;
+        let forged = forged.seal().unwrap();
+        assert!(old.absorb(&forged, None, Some(&alice)).is_err());
+        // Un code de membre remplacé dans l'en-tête (sans la clé) est ignoré.
+        let mut tampered = v.seal().unwrap();
+        for k in tampered.header.keys.iter_mut().filter(|k| k.kind == "member") {
+            let mut m: Member = serde_json::from_slice(&B64.decode(&k.ciphertext).unwrap()).unwrap();
+            m.public = carol.public().unwrap().code();
+            k.ciphertext = B64.encode(serde_json::to_vec(&m).unwrap());
+        }
+        let t = tampered.unlock("mot-de-passe-partage").unwrap();
+        assert!(t.verified_members().is_empty());
+    }
+
 }

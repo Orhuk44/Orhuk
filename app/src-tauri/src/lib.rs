@@ -22,6 +22,7 @@ mod travel;
 mod identity;
 mod securitykey;
 mod cli;
+mod sharing;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -100,6 +101,17 @@ pub fn run() {
             backup::backup_now,
             sync::restore_file,
             autofill::autofill_status,
+            sharing::identity_info,
+            sharing::identity_fingerprint,
+            sharing::sharing_status,
+            sharing::member_add,
+            sharing::member_remove,
+            sharing::vault_open_with_identity,
+            sharing::delayed_add,
+            sharing::delayed_remove,
+            sharing::delayed_requests,
+            sharing::delayed_open,
+            sharing::shared_join,
             cli::cli_status,
             cli::cli_revoke,
             cli::cli_log_clear,

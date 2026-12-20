@@ -393,6 +393,10 @@ pub struct Settings {
     /// Service d'alias e-mail (SimpleLogin ou addy.io) et sa clé.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alias: Option<AliasSettings>,
+    /// Identité personnelle (clés X25519 + ML-KEM) pour les coffres partagés
+    /// et l'accès d'urgence avec délai.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<crate::pki::Identity>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -417,7 +421,7 @@ pub struct EmergencyInfo {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { auto_lock_secs: 300, clipboard_clear_secs: 20, unlock_totp_secret: None, sync: None, hibp_api_key: None, emergency: None, alias: None }
+        Settings { auto_lock_secs: 300, clipboard_clear_secs: 20, unlock_totp_secret: None, sync: None, hibp_api_key: None, emergency: None, alias: None, identity: None }
     }
 }
 

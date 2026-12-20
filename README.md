@@ -7,7 +7,8 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 - Mot de passe maître + **2FA** (code TOTP de Google Authenticator, Aegis…) au déverrouillage.
 - **Kit d'urgence** imprimable (clé de récupération), **accès d'urgence par des proches** (parts du secret, par ex. 2 sur 3), **code PIN**, **Windows Hello** ou **clé de sécurité FIDO2** (YubiKey…) sur PC et **empreinte** sur Android.
 - **Passkeys** (clés d'accès) dans le navigateur via l'extension, synchronisées avec le coffre.
-- **Coffre partagé** : un coffre dédié synchronisé sur un dépôt GitHub commun (voir Réglages › Synchronisation).
+- **Coffre partagé** : un coffre dédié synchronisé sur un dépôt GitHub commun ; chaque membre l'ouvre avec sa propre clé (code de partage X25519 + ML-KEM-768, résistant aux ordinateurs quantiques), sans mot de passe commun.
+- **Accès d'urgence avec délai** : un proche demande l'accès sur GitHub ; sans refus de ta part avant le délai choisi, GitHub Actions lui remet un texte que seule son application peut utiliser. Voir [SECURITY.md](SECURITY.md).
 - **Plusieurs coffres** (perso, travail…), chacun avec son mot de passe et sa synchro.
 - Connexions, signets, identités (pour remplir les formulaires), cartes bancaires, notes sécurisées, réseaux Wi-Fi (avec QR code de connexion), licences logicielles, pièces d'identité.
 - **Archivage** : garde les vieux comptes sans qu'ils encombrent la recherche ni le remplissage. **Historique du générateur** : chaque mot de passe utilisé est gardé 30 jours.

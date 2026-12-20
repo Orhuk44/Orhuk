@@ -148,8 +148,13 @@ pub fn handle(state: &AppState, app: &tauri::AppHandle, mut req: tiny_http::Requ
     let header = |r: &tiny_http::Request, name: &str| {
         r.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str().to_string())
     };
-    // Jamais depuis une page web.
-    if header(&req, "Origin").is_some() || *req.method() != tiny_http::Method::Post {
+    // Jamais depuis une page web (en-tête Origin, ou nom d'hôte étranger :
+    // protection contre le « DNS rebinding »).
+    let host_ok = header(&req, "Host").is_some_and(|h| {
+        let h = h.to_ascii_lowercase();
+        h == "127.0.0.1" || h.starts_with("127.0.0.1:") || h == "localhost" || h.starts_with("localhost:")
+    });
+    if !host_ok || header(&req, "Origin").is_some() || *req.method() != tiny_http::Method::Post {
         return respond(req, 403, json!({"error": "refusé"}));
     }
     use std::io::Read;

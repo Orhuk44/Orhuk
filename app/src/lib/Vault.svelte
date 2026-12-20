@@ -234,6 +234,10 @@
       if (hasSync) { sync(true); lastAutoSync = Date.now(); }
       healthCheck(st.vault_name);
       dailyUpdateCheck();
+      // Accès d'urgence avec délai : prévenir de toute demande en cours.
+      call("delayed_requests").then((r) => {
+        for (const q of r) notify(`⚠️ ${q.login} a demandé un accès d'urgence. Pour refuser, ferme sa demande sur GitHub (Réglages › Mon code de partage).`, "error");
+      }).catch(() => {});
     })();
     const un = listen("quick-search", () => {
       view = "entries";

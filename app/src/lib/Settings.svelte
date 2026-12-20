@@ -6,6 +6,7 @@
   import Strength from "./Strength.svelte";
   import EmergencyKit from "./EmergencyKit.svelte";
   import RecoveryKit from "./RecoveryKit.svelte";
+  import Sharing from "./Sharing.svelte";
   import { getVersion } from "@tauri-apps/api/app";
   import { checkForUpdate, pending, applyUpdate, autoEnabled, setAutoEnabled } from "./updates.svelte.js";
   let majAuto = $state(autoEnabled());
@@ -552,6 +553,8 @@
       {/if}
     {/if}
   </section>
+
+  <Sharing onChanged={onChanged} />
 
   <section class="card" id="r-motdepasse">
     <h3>Mot de passe maître</h3>

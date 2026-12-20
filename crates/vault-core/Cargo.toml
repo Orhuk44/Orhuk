@@ -26,6 +26,9 @@ idna = "1"
 psl = "2"
 keepass = "0.18.9"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "std"] }
+ml-kem = "0.2"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
 
 [dev-dependencies]
 ciborium = "0.2"

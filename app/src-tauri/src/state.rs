@@ -16,6 +16,9 @@ pub struct Inner {
     pub autotype_target: Mutex<isize>,
     /// Coffre sélectionné (« principal » ou identifiant d'un coffre secondaire).
     pub current: Mutex<String>,
+    /// Identité personnelle qui a ouvert le coffre partagé courant (synchro
+    /// après un changement de clé). Effacée au changement de coffre.
+    pub member_identity: Mutex<Option<vault_core::pki::Identity>>,
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -67,6 +70,7 @@ impl AppState {
             clipboard_gen: AtomicU64::new(0),
             failed_unlocks: AtomicU32::new(0),
             autotype_target: Mutex::new(0),
+            member_identity: Mutex::new(None),
         }))
     }
 }
@@ -103,6 +107,7 @@ impl Inner {
             return Err("Coffre inconnu".into());
         }
         *self.vault.lock().unwrap() = None;
+        *self.member_identity.lock().unwrap() = None;
         *self.current.lock().unwrap() = id.to_string();
         idx.current = id.to_string();
         self.save_index(&idx)
