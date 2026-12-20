@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Coffre-fort",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Remplit tes identifiants et utilise tes clés d'accès depuis l'application Coffre-fort (ouverte et déverrouillée).",
   "icons": {
     "16": "icons/icon16.png",

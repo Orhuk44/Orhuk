@@ -35,7 +35,18 @@ i = s.index("<application")
 open(m, "w").write(s[:i] + '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    ' + s[i:])
 PY
 fi
+if ! grep -q 'com.brave.browser' "$M"; then
+  # Navigateurs visibles par l'app (état de « Remplir avec un autre service »).
+  python3 - "$M" "$HERE/manifest-queries.xml" <<'PY2'
+import sys
+m, snip = sys.argv[1], open(sys.argv[2]).read()
+s = open(m).read()
+i = s.index("<application")
+open(m, "w").write(s[:i] + snip + s[i:])
+PY2
+fi
 grep -q CoffreAutofillService "$M"
+grep -q 'com.brave.browser' "$M"
 grep -q REQUEST_INSTALL_PACKAGES "$M"
 grep -q CoffreFileProvider "$M"
 grep -q CoffreTile "$M"

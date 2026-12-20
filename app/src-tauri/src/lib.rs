@@ -89,6 +89,8 @@ pub fn run() {
             sync::restore_file,
             autofill::autofill_status,
             autofill::autofill_settings,
+            autofill::autofill_browsers,
+            autofill::autofill_browser_open,
             biometric::bio_status,
             biometric::bio_enable,
             biometric::bio_disable,

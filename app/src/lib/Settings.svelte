@@ -28,7 +28,11 @@
     catch (e) { notify(e, "error"); }
   }
   let autofill = $state(null);
-  const refreshAutofill = () => call("autofill_status").then((a) => (autofill = a)).catch(() => {});
+  let browsers = $state([]);
+  const refreshAutofill = () => {
+    call("autofill_status").then((a) => (autofill = a)).catch(() => {});
+    call("autofill_browsers").then((b) => (browsers = b || [])).catch(() => {});
+  };
   refreshAutofill();
   // Revient de l'écran des paramètres d'Android : met l'état à jour.
   onMount(() => {
@@ -38,6 +42,12 @@
   });
   async function openAutofill() {
     try { await call("autofill_settings"); } catch (e) { notify(e, "error"); }
+  }
+  async function openBrowser(b) {
+    try {
+      const r = await call("autofill_browser_open", { package: b.package });
+      if (r === "app") notify(`Dans ${b.name} : Paramètres › Saisie automatique › « Remplir avec un autre service », puis redémarre ${b.name}.`);
+    } catch (e) { notify(e, "error"); }
   }
   let bio = $state(null);
   call("bio_status").then((b) => (bio = b)).catch(() => {});
@@ -337,12 +347,24 @@
       <h3>Remplissage automatique dans les apps</h3>
       <p class="muted">Coffre-fort propose tes identifiants dans les applications et les navigateurs du téléphone. Coffre verrouillé, il demande ton empreinte, ton code PIN ou ton mot de passe maître. Il propose aussi d'enregistrer les nouveaux identifiants.</p>
       {#if autofill.enabled}
-        <p>✅ Un service de saisie automatique est actif. S'il ne s'agit pas de Coffre-fort, choisis-le ci-dessous.</p>
+        <p>✅ Étape 1 : Coffre-fort est le service de saisie automatique du téléphone.</p>
         <button onclick={openAutofill}>Changer de service</button>
       {:else}
+        <p>⚠️ Étape 1 : choisis Coffre-fort comme service de saisie automatique.</p>
         <button class="primary" onclick={openAutofill}>Activer le remplissage automatique</button>
       {/if}
-      <p class="muted" style="margin-top:10px">Dans Chrome : Paramètres › Saisie automatique › « Utiliser un autre service » pour qu'il passe par Coffre-fort.</p>
+      {#if browsers.length}
+        <p style="margin-top:14px">Étape 2 : Brave, Chrome et les autres navigateurs du même type ne remplissent les sites que si tu choisis « Remplir avec un autre service » dans leurs paramètres (Saisie automatique), puis que tu les redémarres.</p>
+        {#each browsers as b (b.package)}
+          <div class="row" style="align-items:center;gap:10px;margin-top:6px">
+            <span style="flex:1">{b.state === "on" ? "✅" : b.state === "off" ? "⚠️" : "❔"} <b>{b.name}</b> <span class="muted">{b.state === "on" ? "réglé" : b.state === "off" ? "pas encore réglé" : ""}</span></span>
+            {#if b.state !== "on"}<button class:primary={b.state === "off"} onclick={() => openBrowser(b)}>Régler</button>{/if}
+          </div>
+        {/each}
+        <p class="muted" style="margin-top:8px">Firefox remplit directement, sans réglage.</p>
+      {:else}
+        <p class="muted" style="margin-top:10px">Dans Chrome ou Brave : Paramètres › Saisie automatique › « Remplir avec un autre service », puis redémarre le navigateur.</p>
+      {/if}
     </section>
   {/if}
 
