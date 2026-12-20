@@ -30,3 +30,8 @@ input.coffre-fort-field {
 .coffre-fort-menu button.cf-never { border-top: 1px solid #2a3040; border-radius: 0 0 7px 7px; margin-top: 2px; }
 .coffre-fort-menu button.cf-never b { font-weight: 400; color: #8b93a7; font-size: 12px; }
 #coffre-fort-save button.cf-link { background: transparent; border-color: transparent; color: #8b93a7; }
+.coffre-fort-toast {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 2147483647;
+  background: #161a22; color: #e6e9f0; border: 1px solid #2a3040; border-radius: 10px;
+  padding: 8px 14px; font: 13px "Segoe UI", system-ui, sans-serif; box-shadow: 0 8px 28px rgba(0,0,0,.45);
+}

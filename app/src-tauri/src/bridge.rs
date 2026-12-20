@@ -49,7 +49,14 @@ pub fn start(state: AppState, app: tauri::AppHandle) {
             }
         };
         for mut req in server.incoming_requests() {
-            let (code, body) = handle(&state.0, &mut req);
+            let (code, mut body) = handle(&state.0, &mut req);
+            if req.url() == "/copy-totp" && code == 200 {
+                let totp = body["totp"].as_str().unwrap_or_default().to_string();
+                body = match crate::commands::copy_and_clear(&app, &state, totp) {
+                    Ok(secs) => json!({"ok": true, "secs": secs}),
+                    Err(e) => json!({"error": e}),
+                };
+            }
             let changed = (req.url() == "/save" && matches!(body["status"].as_str(), Some("created" | "updated")))
                 || (req.url() == "/passkey/create" && body["credentialId"].is_string());
             if changed {
@@ -97,6 +104,16 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
     let body: Value = serde_json::from_str(&raw).unwrap_or(json!({}));
     let path = req.url().to_string();
 
+    // Formulaire dans un cadre (iFrame) : seulement s'il appartient au même site
+    // que la page (ex. connexion.banque.fr dans banque.fr), jamais un tiers.
+    if let Some(frame) = body["frame"].as_str() {
+        use vault_core::model::{host_of, registrable};
+        let site = |u: Option<&str>| u.and_then(host_of).and_then(|h| registrable(&h).or(Some(h)));
+        if site(Some(frame)) != site(body["url"].as_str()) {
+            return (403, json!({"error": "cadre d'un autre site"}));
+        }
+    }
+
     if path == "/show" {
         return (200, json!({"ok": true}));
     }
@@ -105,6 +122,21 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
     }
     if let Some(op) = path.strip_prefix("/passkey/") {
         return passkey(s, op, &body);
+    }
+    if path == "/generate" && (body["rules"].is_string() || body["maxlength"].is_u64() || body["minlength"].is_u64()) {
+        // Règles du site (attribut passwordrules, liste publique, limites du champ).
+        let rules = vault_core::generator::SiteRules::parse(body["rules"].as_str().unwrap_or(""))
+            .with_field_limits(body["minlength"].as_u64().map(|n| n as usize), body["maxlength"].as_u64().map(|n| n as usize));
+        return match rules.generate(body["length"].as_u64().unwrap_or(20) as usize) {
+            Ok(p) => {
+                if body["remember"].as_bool() == Some(true) {
+                    let site = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+                    crate::commands::remember_generated(s, &p, &site);
+                }
+                (200, json!({"password": p, "rules": true}))
+            }
+            Err(e) => (400, json!({"error": e.to_string()})),
+        };
     }
     if path == "/generate" {
         let length = body["length"].as_u64().unwrap_or(20).clamp(8, 64) as usize;
@@ -140,9 +172,12 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
         "/status" => (200, json!({"locked": false})),
         "/logins" => {
             let host = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
-            let list: Vec<Value> = matches(&host)
+            // Les comptes avec une clé d'accès (passkey) d'abord.
+            let mut found = matches(&host);
+            found.sort_by_key(|e| e.passkeys.is_empty());
+            let list: Vec<Value> = found
                 .into_iter()
-                .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "has_totp": e.totp.is_some()}))
+                .map(|e| json!({"id": e.id, "title": e.title, "username": e.username, "has_totp": e.totp.is_some(), "has_passkey": !e.passkeys.is_empty()}))
                 .collect();
             (200, json!({"locked": false, "host": host, "logins": list}))
         }
@@ -188,6 +223,15 @@ fn handle(s: &Inner, req: &mut tiny_http::Request) -> (u16, Value) {
                     (200, json!({"username": e.username, "password": e.password, "totp": code}))
                 }
                 None => (404, json!({"error": "entrée introuvable pour ce site"})),
+            }
+        }
+        // Code 2FA du compte rempli : copié par l'app (effacé du presse-papier ensuite).
+        "/copy-totp" => {
+            let id = body["id"].as_str().and_then(|i| i.parse::<uuid::Uuid>().ok());
+            let host = body["url"].as_str().and_then(vault_core::model::host_of).unwrap_or_default();
+            match id.and_then(|id| matches(&host).into_iter().find(|e| e.id == id)).and_then(|e| e.totp.as_deref().and_then(|t| totp::code_at(t, now_ms() / 1000).ok())) {
+                Some(c) => (200, json!({"totp": c.code})),
+                None => (404, json!({"error": "pas de code 2FA pour ce compte"})),
             }
         }
         "/cards" => {

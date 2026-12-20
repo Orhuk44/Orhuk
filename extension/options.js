@@ -24,6 +24,9 @@ offer.addEventListener("change", () => chrome.storage.local.set({ offerSave: off
 const pks = document.getElementById("passkeys");
 chrome.storage.local.get("passkeys").then(({ passkeys = true }) => (pks.checked = passkeys));
 pks.addEventListener("change", () => chrome.storage.local.set({ passkeys: pks.checked }));
+const ct = document.getElementById("copyTotp");
+chrome.storage.local.get("copyTotp").then(({ copyTotp = true }) => (ct.checked = copyTotp));
+ct.addEventListener("change", () => chrome.storage.local.set({ copyTotp: ct.checked }));
 const rb = document.getElementById("replaceBrowser");
 chrome.storage.local.get("replaceBrowser").then(({ replaceBrowser = true }) => (rb.checked = replaceBrowser));
 rb.addEventListener("change", () => chrome.storage.local.set({ replaceBrowser: rb.checked }));

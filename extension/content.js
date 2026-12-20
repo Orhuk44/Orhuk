@@ -1,6 +1,6 @@
 // Détecte les formulaires de connexion et les remplit depuis Coffre-fort.
 (() => {
-  if (window.top !== window) return;
+  // Aussi dans les cadres (iFrames) : l'app ne répond que s'ils sont du même site que la page.
   const secure = location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname);
   if (!secure) return; // jamais de remplissage automatique sur une page HTTP
 
@@ -61,6 +61,8 @@
     if (!fields.user?.value || fields.user.value !== creds.username) setValue(fields.user, creds.username);
     setValue(fields.pw, creds.password);
     if (fields.otp && !fields.pw && !fields.user) setValue(fields.otp, creds.totp);
+    // Code 2FA demandé à l'étape suivante : copié d'avance (effacé ensuite par l'app).
+    if (creds.totp && !fields.otp) send({ type: "copyTotp", id }).then((r) => r?.ok && toast("Code 2FA copié : colle-le à l'étape suivante"));
     filled.add(fields.pw || fields.user);
     // Retenu pour l'étape suivante (mot de passe sur une autre page) et
     // pour reconnaître un changement de mot de passe sur ce compte.
@@ -130,6 +132,9 @@
     return b;
   }
 
+  // Ne remplir que le formulaire du champ choisi (pas toute la page).
+  const scopeOf = (el) => el?.form || el?.closest?.("fieldset, [role=form], section, main") || document;
+
   async function itemsFor(el, kind) {
     const out = [];
     if (kind === "user" || kind === "pw" || kind === "newpw" || kind === "otp") {
@@ -147,19 +152,21 @@
         return out;
       }
       for (const l of logins)
-        out.push(item(l.title, l.username || "(sans identifiant)", async (t) => {
+        out.push(item(l.has_passkey ? `🔐 ${l.title}` : l.title, (l.username || "(sans identifiant)") + (l.has_passkey ? " · clé d'accès disponible" : ""), async (t) => {
           const f = findFields();
           if (kind === "user" && f.user !== t) f.user = t;
           await fill(l.id, f);
         }));
       if (kind === "newpw" || (kind === "pw" && !logins.length))
         out.push(item("🎲 Générer un mot de passe fort", "Rempli ici et dans le champ de confirmation", async (t) => {
-          const r = await send({ type: "generate" });
+          const r = await send({ type: "generate", ...rulesOf(t) });
           if (!r.password) return;
           const all = [...document.querySelectorAll('input[type="password"]')].filter(visible);
           const targets = kind === "newpw" ? all.filter((i) => kindOf(i) === "newpw" || i === t) : [t];
           for (const i of targets.length ? targets : [t]) setValue(i, r.password);
         }));
+      const saveIt = saveTypedItem(logins);
+      if (saveIt) out.push(saveIt);
       if (out.length) out.push(neverItem());
       return out;
     }
@@ -169,7 +176,7 @@
       for (const i of r.identities || [])
         out.push(item(`🪪 ${i.title}`, [i.name, i.email].filter(Boolean).join(" · "), async () => {
           const id = await send({ type: "identity", id: i.id });
-          if (!id.error) fillIdentity(id);
+          if (!id.error) fillIdentity(id, scopeOf(el));
         }));
       return out;
     }
@@ -179,7 +186,7 @@
       for (const c of r.cards || [])
         out.push(item(`💳 ${c.title}`, [c.holder, c.last4 && `•••• ${c.last4}`].filter(Boolean).join(" · "), async () => {
           const card = await send({ type: "card", id: c.id });
-          if (!card.error) fillCard(card);
+          if (!card.error) fillCard(card, scopeOf(el));
         }));
       return out;
     }
@@ -200,6 +207,40 @@
         if (t && document.contains(t)) { t.focus(); openFor(t); }
         return;
       }
+    });
+  }
+
+  // Contraintes du champ : attribut passwordrules, longueurs minimale et maximale.
+  function rulesOf(el) {
+    const out = {};
+    const pr = el?.getAttribute?.("passwordrules");
+    if (pr) out.rules = pr;
+    if (el?.maxLength > 0 && el.maxLength < 200) out.maxlength = el.maxLength;
+    if (el?.minLength > 0) out.minlength = el.minLength;
+    return out;
+  }
+
+  // Petit message discret en bas de la page.
+  function toast(text) {
+    const t = document.createElement("div");
+    t.className = "coffre-fort-toast";
+    t.textContent = `🛡 ${text}`;
+    document.body.append(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+
+  // Compte tapé à la main et pas encore dans le coffre : l'enregistrer d'ici.
+  function saveTypedItem(logins) {
+    const f = findFields();
+    const password = f.pw?.value;
+    const username = f.user && f.user.type !== "password" ? f.user.value : "";
+    if (!password || logins.some((l) => l.username && l.username === username)) return null;
+    return item("＋ Enregistrer ce compte dans Coffre-fort", username || "(sans identifiant)", async () => {
+      const r = await send({ type: "captured", username, password });
+      if (r.status !== "new" && r.status !== "update") return toast("Déjà enregistré");
+      const s = await send({ type: "save" });
+      toast(s.error ? s.error : s.locked ? "Coffre verrouillé : rien n'a été enregistré" : "Enregistré dans Coffre-fort ✓");
+      cache = null;
     });
   }
 
@@ -327,7 +368,7 @@
     send({ type: "captured", username: user || "", password, change: !!fresh }).then((r) => {
       // Si la page ne change pas (application d'une seule page), on propose ici.
       if (r?.status === "new" || r?.status === "update")
-        setTimeout(() => send({ type: "pending" }).then((p) => p?.host && showSaveBar(p)), 2000);
+        setTimeout(() => send({ type: "pending" }).then((p) => p?.host && showSaveBar(p)), 2000); // dans le cadre où l'on a soumis
     });
   }
   document.addEventListener("submit", capture, true);
@@ -386,7 +427,7 @@
     bar.append(txt, yes, no, never);
     document.body.append(bar);
   }
-  send({ type: "pending" }).then((p) => p?.host && showSaveBar(p));
+  if (window.top === window) send({ type: "pending" }).then((p) => p?.host && showSaveBar(p));
 
   // Pages dynamiques : on rescane quand le DOM change (avec un délai).
   let timer = null;

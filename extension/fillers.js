@@ -1,5 +1,5 @@
 // Remplissage d'identités et de cartes (mêmes règles que la fenêtre de l'extension).
-function fillIdentity(id) {
+function fillIdentity(id, root = document) {
   const rules = [
     ["email", /e-?mail|courriel|\bmail\b/i, ["email"]],
     ["phone", /phone|t[ée]l[ée]phone|mobile|portable|\btel\b/i, ["tel", "tel-national"]],
@@ -30,7 +30,7 @@ function fillIdentity(id) {
     return true;
   };
   let n = 0;
-  for (const el of document.querySelectorAll("input, select")) {
+  for (const el of root.querySelectorAll("input, select")) {
     if (el.disabled || el.readOnly || el.offsetParent === null || (el.tagName !== "SELECT" && el.value) || ["password", "hidden", "checkbox", "radio", "submit"].includes(el.type)) continue;
     const ac = (el.dataset.cfAc ?? el.autocomplete ?? "").toLowerCase();
     const label = el.labels?.[0]?.textContent || "";
@@ -42,7 +42,7 @@ function fillIdentity(id) {
   }
   return n;
 }
-function fillCard(card) {
+function fillCard(card, root = document) {
   const [mm, yy] = (card.exp || "").split(/[\/\-. ]+/);
   const set = (el, value) => {
     if (!value) return false;
@@ -61,7 +61,7 @@ function fillCard(card) {
   };
   const year4 = yy ? (yy.length === 2 ? "20" + yy : yy) : "";
   let n = 0;
-  for (const el of document.querySelectorAll("input, select")) {
+  for (const el of root.querySelectorAll("input, select")) {
     if (el.disabled || el.readOnly || el.offsetParent === null || ["hidden", "checkbox", "radio", "submit"].includes(el.type)) continue;
     const ac = (el.dataset.cfAc ?? el.autocomplete ?? "").toLowerCase();
     const hint = `${el.name} ${el.id} ${el.placeholder || ""} ${el.labels?.[0]?.textContent || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
