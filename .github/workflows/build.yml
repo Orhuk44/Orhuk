@@ -59,6 +59,10 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item target/release/coffre-fort.exe out/Coffre-fort-portable.exe
+          # Outil en ligne de commande « coffre » (2.9).
+          cargo build -p coffre-cli --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/release/coffre.exe out/coffre.exe
           if ($env:TAURI_SIGNING_PRIVATE_KEY) {
             # Signature de l'exe portable : il se met à jour tout seul (autoupdate.rs).
             Push-Location app
@@ -224,6 +228,7 @@ jobs:
             - **Coffre-fort-portable.exe** : Windows, sans installation
             - **Coffre-fort_*_x64-setup.exe** ou **.msi** : installeurs Windows
             - **Coffre-fort.apk** : Android
+            - **coffre.exe** : outil en ligne de commande (facultatif, voir Réglages › Outil en ligne de commande)
             - **coffre-fort-extension.zip** : extension navigateur (voir le README)
             - **latest.json** et les fichiers **.sig** : utilisés par la mise à jour automatique
             - **SHA256SUMS.txt** : empreintes pour vérifier les fichiers téléchargés

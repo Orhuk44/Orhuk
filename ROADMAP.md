@@ -100,7 +100,7 @@ Inspirée des nouveautés 2025-2026 de Bitwarden, 1Password, Proton Pass, KeePas
 - ✅ 2.6 Échange et Android : import/export au format standard CXF 1.0 de la FIDO Alliance (identifiants, 2FA, clés d'accès, cartes, Wi-Fi, notes, identités, champs perso, historique du générateur), clés d'accès dans les apps et navigateurs d'Android 14+ (Gestionnaire d'identifiants : navigateurs reconnus, apps vérifiées par Digital Asset Links, confirmation par empreinte)
 - ✅ 2.7 Déverrouillage par clé de sécurité FIDO2 sur Windows (YubiKey 5 et autres clés hmac-secret, code PIN de la clé exigé, plusieurs clés dont une de secours)
 - ✅ 2.8 Partage par lien : contenu chiffré dans le lien (après le #, jamais envoyé au serveur), page de lecture sur GitHub Pages (docs/partage), date limite chiffrée, phrase secrète en option ; le fichier HTML chiffré reste disponible
-- ⬜ 2.9 Outil en ligne de commande `coffre` avec approbation dans l'app, journal des accès
+- ✅ 2.9 Outil en ligne de commande `coffre` (list, get, totp, gen, run avec secrets en variables d'environnement) : passe par l'app ouverte, chaque session de 15 minutes est approuvée dans l'app, journal des accès
 - ⬜ 3.0 Format de coffre v3 (entrées chiffrées séparément, fusion sans conflit), coffres partagés à clés publiques (X25519 + ML-KEM), accès d'urgence avec délai (GitHub Actions)
 - Plus tard, à la demande : mise à jour automatique de l'extension
 

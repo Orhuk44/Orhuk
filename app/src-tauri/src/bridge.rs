@@ -29,7 +29,7 @@ pub fn new_token(s: &Inner) -> Result<String, String> {
     Ok(t)
 }
 
-fn ct_eq(a: &str, b: &str) -> bool {
+pub fn ct_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -49,6 +49,10 @@ pub fn start(state: AppState, app: tauri::AppHandle) {
             }
         };
         for mut req in server.incoming_requests() {
+            if req.url().starts_with("/cli/") {
+                crate::cli::handle(&state, &app, req);
+                continue;
+            }
             let (code, mut body) = handle(&state.0, &mut req);
             if req.url() == "/copy-totp" && code == 200 {
                 let totp = body["totp"].as_str().unwrap_or_default().to_string();

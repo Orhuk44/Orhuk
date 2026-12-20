@@ -45,6 +45,9 @@
       if (!ok) notify("Les clés d'accès dans les apps demandent Android 14 ou plus récent", "error");
     } catch (e) { notify(e, "error"); }
   }
+  let cli = $state(null);
+  const refreshCli = () => call("cli_status").then((c) => (cli = c)).catch(() => {});
+  refreshCli();
   let seckey = $state(null);
   let seckeyName = $state("");
   let seckeyBusy = $state(false);
@@ -665,6 +668,27 @@
         <div class="row"><span class="mono grow">{bridge.token}</span><button onclick={() => copyText(bridge.token, "Jeton copié")}>Copier</button></div>
       {/if}
       <button style="margin-top:10px" onclick={newToken}>{bridge.token ? "Régénérer le jeton" : "Créer un jeton d'appairage"}</button>
+    </section>
+  {/if}
+  {#if desktop}
+    <section class="card" id="r-cli">
+      <h3>Outil en ligne de commande « coffre »</h3>
+      <p class="muted">Pour les scripts et le terminal : télécharge <span class="mono">coffre.exe</span> depuis la page des versions et place-le dans un dossier du PATH. Exemples : <span class="mono">coffre get github</span>, <span class="mono">coffre totp banque</span>, <span class="mono">coffre run -e API_KEY=openai -- python script.py</span>. Chaque nouvelle session demande ton accord ici (15 minutes), et chaque secret lu est noté ci-dessous.</p>
+      {#if cli}
+        {#if cli.sessions.length}
+          <p>🟢 Session active : {cli.sessions.join(", ")} <button class="danger" onclick={async () => { await call("cli_revoke"); refreshCli(); }}>Couper</button></p>
+        {/if}
+        <details>
+          <summary>Journal des accès ({cli.log.length})</summary>
+          {#each cli.log as l}
+            <div class="small muted">{new Date(l.time).toLocaleString(loc())} · {l.client} · {l.entry ? `${l.entry} (${l.field})` : l.field}</div>
+          {:else}
+            <p class="muted small">Aucun accès pour l'instant.</p>
+          {/each}
+          {#if cli.log.length}<button class="ghost" style="margin-top:8px" onclick={async () => { await call("cli_log_clear"); refreshCli(); }}>Vider le journal</button>{/if}
+        </details>
+        <button class="ghost" onclick={refreshCli}>Actualiser</button>
+      {/if}
     </section>
   {/if}
   <section class="card">

@@ -34,6 +34,7 @@ Gestionnaire de mots de passe personnel, pour **Windows** et **Android**, thème
 Les builds sont produits par GitHub Actions (onglet **Actions** ou **Releases**) :
 - `Coffre-fort-portable.exe` : exécutable Windows sans installation ;
 - `Coffre-fort_x.y.z_x64-setup.exe` / `.msi` : installeurs Windows ;
+- `coffre.exe` : outil en ligne de commande facultatif (`coffre get github`, `coffre run -e API_KEY=openai -- commande`), chaque session est approuvée dans l'app ;
 - `Coffre-fort.apk` : Android (autoriser l'installation depuis des sources inconnues) ;
 - `coffre-fort-extension.zip` : extension navigateur.
 

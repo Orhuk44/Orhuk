@@ -1,0 +1,13 @@
+[package]
+name = "coffre-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Outil en ligne de commande de Coffre-fort (passe par l'application ouverte)"
+
+[[bin]]
+name = "coffre"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"

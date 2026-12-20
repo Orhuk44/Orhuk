@@ -21,6 +21,7 @@ mod files;
 mod travel;
 mod identity;
 mod securitykey;
+mod cli;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -99,6 +100,9 @@ pub fn run() {
             backup::backup_now,
             sync::restore_file,
             autofill::autofill_status,
+            cli::cli_status,
+            cli::cli_revoke,
+            cli::cli_log_clear,
             securitykey::seckey_status,
             securitykey::seckey_add,
             securitykey::seckey_remove,
