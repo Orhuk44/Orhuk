@@ -15,6 +15,8 @@ cp "$HERE/proguard-coffre.pro" "$A/"
 G="$A/build.gradle.kts"
 grep -q 'androidx.biometric:biometric' "$G" || sed -i 's#^\(\s*\)implementation("androidx.appcompat:appcompat:[^"]*")#&\n\1implementation("androidx.biometric:biometric:1.1.0")#' "$G"
 grep -q 'androidx.biometric:biometric' "$G" || { echo "Dépendance biometric non ajoutée"; exit 1; }
+grep -q 'androidx.credentials:credentials' "$G" || sed -i 's#^\(\s*\)implementation("androidx.biometric:biometric:[^"]*")#&\n\1implementation("androidx.credentials:credentials:1.5.0")#' "$G"
+grep -q 'androidx.credentials:credentials' "$G" || { echo "Dépendance credentials non ajoutée"; exit 1; }
 M="$A/src/main/AndroidManifest.xml"
 if ! grep -q CoffreAutofillService "$M"; then
   python3 - "$M" "$HERE/manifest-snippet.xml" <<'PY'
@@ -39,4 +41,5 @@ grep -q CoffreAutofillService "$M"
 grep -q REQUEST_INSTALL_PACKAGES "$M"
 grep -q CoffreFileProvider "$M"
 grep -q CoffreTile "$M"
+grep -q CoffreCredentialService "$M"
 echo "Service de saisie automatique, widget et tuile ajoutés."

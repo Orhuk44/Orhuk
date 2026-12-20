@@ -71,6 +71,10 @@ fn matches<'a>(v: &'a vault_core::model::VaultData, a: &Args) -> Vec<&'a Entry> 
 pub fn call(state: &AppState, method: &str, args: &str) -> Result<Value, String> {
     let s = &state.0;
     s.lock_if_idle();
+    if method.starts_with("passkey_") {
+        let a: crate::android_passkey::PkArgs = serde_json::from_str(if args.trim().is_empty() { "{}" } else { args }).map_err(|e| e.to_string())?;
+        return crate::android_passkey::call(s, method, &a);
+    }
     let a: Args = serde_json::from_str(if args.trim().is_empty() { "{}" } else { args }).map_err(|e| e.to_string())?;
     match method {
         "status" => {
@@ -268,6 +272,34 @@ pub fn autofill_status() -> AutofillStatus {
     }
     #[allow(unreachable_code)]
     AutofillStatus { supported: false, enabled: false }
+}
+
+/// Ouvre l'écran d'Android 14+ qui choisit les fournisseurs de clés d'accès
+/// (Mots de passe, clés d'accès et comptes). Renvoie false avant Android 14.
+#[tauri::command]
+pub fn passkey_provider_settings() -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        return with_android(|env, activity| {
+            if sdk_int(env)? < 34 {
+                return Ok(false);
+            }
+            let pkg = env.call_method(activity, "getPackageName", "()Ljava/lang/String;", &[])?.l()?;
+            let pkg: String = env.get_string(&jni::objects::JString::from(pkg))?.into();
+            let action = env.new_string("android.settings.CREDENTIAL_PROVIDER")?;
+            let intent = env.new_object("android/content/Intent", "(Ljava/lang/String;)V", &[(&action).into()])?;
+            let uri_s = env.new_string(format!("package:{pkg}"))?;
+            let uri = env
+                .call_static_method("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;", &[(&uri_s).into()])?
+                .l()?;
+            env.call_method(&intent, "setData", "(Landroid/net/Uri;)Landroid/content/Intent;", &[(&uri).into()])?;
+            env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[0x1000_0000i32.into()])?;
+            env.call_method(activity, "startActivity", "(Landroid/content/Intent;)V", &[(&intent).into()])?;
+            Ok(true)
+        });
+    }
+    #[allow(unreachable_code)]
+    Err("Disponible seulement sur Android".into())
 }
 
 /// Ouvre l'écran d'Android qui choisit le service de saisie automatique.

@@ -1,6 +1,7 @@
 //! Application Coffre-fort (Windows et Android).
 
 mod autofill;
+mod android_passkey;
 mod autoupdate;
 mod autotype;
 mod commands;
@@ -96,6 +97,7 @@ pub fn run() {
             backup::backup_now,
             sync::restore_file,
             autofill::autofill_status,
+            autofill::passkey_provider_settings,
             autofill::autofill_settings,
             biometric::bio_status,
             biometric::bio_enable,
@@ -117,6 +119,7 @@ pub fn run() {
             commands::import_file,
             commands::import_text,
             commands::export_csv,
+            commands::export_cxf,
             commands::export_backup,
             commands::get_settings,
             commands::set_timers,

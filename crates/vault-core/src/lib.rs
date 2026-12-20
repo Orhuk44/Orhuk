@@ -3,6 +3,7 @@
 
 pub mod audit;
 pub mod crypto;
+pub mod cxf;
 pub mod error;
 pub mod generator;
 pub mod import;

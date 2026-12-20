@@ -45,6 +45,9 @@ pub fn parse(content: &str) -> Result<(Vec<EntryInput>, String)> {
 
 /// Importe dans le coffre en ignorant les doublons exacts.
 pub fn import_into(v: &mut VaultData, content: &str) -> Result<ImportResult> {
+    if crate::cxf::looks_like(content) {
+        return crate::cxf::import(v, content);
+    }
     let (items, format) = parse(content)?;
     Ok(add_items(v, items, format))
 }

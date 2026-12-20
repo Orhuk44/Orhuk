@@ -19,3 +19,4 @@
 
 # Mise à jour intégrée : appelée par JNI depuis autoupdate.rs.
 -keep class fr.orhuk.coffrefort.UpdateInstaller { *; }
+-keep class androidx.credentials.** { *; }

@@ -585,6 +585,14 @@ pub fn export_csv(app: tauri::AppHandle, state: State<AppState>, path: String) -
     crate::files::write_out(&app, &path, csv.as_bytes())
 }
 
+/// Export au format standard CXF 1.0 (FIDO Alliance), non chiffré.
+#[tauri::command]
+pub fn export_cxf(app: tauri::AppHandle, state: State<AppState>, path: String) -> R<()> {
+    let now = (vault_core::now_ms() / 1000) as i64;
+    let json = state.0.with_vault(|v| vault_core::cxf::export(&v.data, now).map_err(e))?;
+    crate::files::write_out(&app, &path, json.as_bytes())
+}
+
 #[tauri::command]
 pub fn export_backup(app: tauri::AppHandle, state: State<AppState>, path: String) -> R<()> {
     let enc = state.0.with_vault(|v| v.seal().map_err(e))?;

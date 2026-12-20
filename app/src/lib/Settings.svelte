@@ -39,6 +39,12 @@
   async function openAutofill() {
     try { await call("autofill_settings"); } catch (e) { notify(e, "error"); }
   }
+  async function openPasskeys() {
+    try {
+      const ok = await call("passkey_provider_settings");
+      if (!ok) notify("Les clés d'accès dans les apps demandent Android 14 ou plus récent", "error");
+    } catch (e) { notify(e, "error"); }
+  }
   let bio = $state(null);
   call("bio_status").then((b) => (bio = b)).catch(() => {});
   let backup = $state(null);
@@ -255,6 +261,12 @@
     const p = await save({ defaultPath: "coffre-export.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
     if (p) { await call("export_csv", { path: p }); notify("Export CSV créé : supprime-le après usage"); }
   }
+  async function doExportCxf() {
+    const ok = await ask("Le fichier CXF (format standard d'échange, lisible par Bitwarden, 1Password, Apple, Google…) contiendra tous tes secrets EN CLAIR, passkeys comprises. Continuer ?", { title: "Attention", kind: "warning", okLabel: "Exporter", cancelLabel: "Annuler" });
+    if (!ok) return;
+    const p = await save({ defaultPath: "coffre-export.cxf.json", filters: [{ name: "CXF", extensions: ["json"] }] });
+    if (p) { await call("export_cxf", { path: p }); notify("Export CXF créé : supprime-le après usage"); }
+  }
   async function doBackup() {
     const p = await save({ defaultPath: "coffre-sauvegarde.cfv", filters: [{ name: "Coffre chiffré", extensions: ["cfv"] }] });
     if (p) { await call("export_backup", { path: p }); notify("Sauvegarde chiffrée créée"); }
@@ -459,6 +471,9 @@
         <button class="primary" onclick={openAutofill}>Activer le remplissage automatique</button>
       {/if}
       <p class="muted" style="margin-top:10px">Dans Chrome : Paramètres › Saisie automatique › « Utiliser un autre service » pour qu'il passe par Coffre-fort.</p>
+      <h3 style="margin-top:20px">Clés d'accès (passkeys)</h3>
+      <p class="muted">Sur Android 14 ou plus récent, Coffre-fort peut créer et utiliser tes clés d'accès dans les apps et les navigateurs. Ce sont les mêmes que sur le PC : elles se synchronisent avec le coffre.</p>
+      <button onclick={openPasskeys}>Activer Coffre-fort pour les clés d'accès</button>
     </section>
   {/if}
 
@@ -568,6 +583,7 @@
       {#if desktop}
         <button onclick={doBackup}>Sauvegarde chiffrée…</button>
         <button onclick={doExportCsv}>Exporter en CSV…</button>
+        <button onclick={doExportCxf}>Exporter en CXF (standard)…</button>
       {/if}
     </div>
   </section>

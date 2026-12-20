@@ -97,7 +97,7 @@
             <li><b>Chrome / Edge / Opera GX</b> : Paramètres → Mots de passe → ⋮ → <i>Exporter les mots de passe</i> (fichier CSV).</li>
             <li><b>Bitwarden</b> : Outils → Exporter le coffre → format <i>.json</i> ou <i>.csv</i> (non chiffré).</li>
             <li><b>KeePass / KeePassXC</b> : choisis directement le fichier <i>.kdbx</i>.</li>
-            <li>Aussi : 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV.</li>
+            <li>Aussi : 1Password, LastPass, Dashlane, RoboForm, Proton Pass, CSV, et le format standard <i>CXF</i> (passkeys comprises).</li>
           </ul>
           <input bind:this={fileInput} type="file" accept=".csv,.json,.xml,.txt,.kdbx,text/*,application/json" hidden onchange={pickFile} />
           <button class="primary" onclick={() => fileInput.click()}>📂 Choisir le fichier exporté…</button>

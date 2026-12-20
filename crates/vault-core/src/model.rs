@@ -728,6 +728,34 @@ impl VaultData {
         exact
     }
 
+    /// Range une nouvelle clé d'accès : sur l'identifiant existant du même compte
+    /// pour ce site, sinon dans une nouvelle entrée. Renvoie l'entrée choisie.
+    pub fn attach_passkey(&mut self, pk: crate::passkey::Passkey) -> Uuid {
+        let user = pk.user_name.clone();
+        let target = self
+            .for_domain(&pk.rp_id)
+            .into_iter()
+            .find(|e| e.kind == EntryKind::Login && !user.is_empty() && e.username.eq_ignore_ascii_case(&user))
+            .map(|e| e.id);
+        let id = match target {
+            Some(id) => id,
+            None => {
+                self.add(EntryInput {
+                    title: if pk.rp_name.is_empty() { pk.rp_id.clone() } else { pk.rp_name.clone() },
+                    username: user,
+                    urls: vec![format!("https://{}", pk.rp_id)],
+                    ..Default::default()
+                })
+                .id
+            }
+        };
+        if let Some(e) = self.entries.iter_mut().find(|e| e.id == id) {
+            e.passkeys.push(pk);
+            e.modified = crate::now_ms();
+        }
+        id
+    }
+
     pub fn for_domain(&self, host: &str) -> Vec<&Entry> {
         let host = host.trim_start_matches("www.").to_lowercase();
         if host.is_empty() {

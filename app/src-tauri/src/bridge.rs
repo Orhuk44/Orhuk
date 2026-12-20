@@ -418,30 +418,7 @@ fn passkey(s: &Inner, op: &str, body: &Value) -> (u16, Value) {
             };
             let pk = reg.passkey.clone();
             // Rattache la clé à l'identifiant existant du même compte, sinon nouvelle entrée.
-            let user_name = pk.user_name.clone();
-            let target = v
-                .data
-                .for_domain(&rp_id)
-                .into_iter()
-                .find(|e| e.kind == vault_core::model::EntryKind::Login && !user_name.is_empty() && e.username.eq_ignore_ascii_case(&user_name))
-                .map(|e| e.id);
-            let id = match target {
-                Some(id) => id,
-                None => {
-                    v.data
-                        .add(vault_core::EntryInput {
-                            title: if pk.rp_name.is_empty() { rp_id.clone() } else { pk.rp_name.clone() },
-                            username: user_name,
-                            urls: vec![format!("https://{rp_id}")],
-                            ..Default::default()
-                        })
-                        .id
-                }
-            };
-            if let Some(e) = v.data.entries.iter_mut().find(|e| e.id == id) {
-                e.passkeys.push(pk.clone());
-                e.modified = now_ms();
-            }
+            let id = v.data.attach_passkey(pk.clone());
             if let Err(e) = v.seal().map_err(|e| e.to_string()).and_then(|enc| s.write_file(&enc)) {
                 return (500, json!({"error": e}));
             }
