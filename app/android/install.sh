@@ -15,6 +15,9 @@ cp "$HERE/proguard-coffre.pro" "$A/"
 G="$A/build.gradle.kts"
 grep -q 'androidx.biometric:biometric' "$G" || sed -i 's#^\(\s*\)implementation("androidx.appcompat:appcompat:[^"]*")#&\n\1implementation("androidx.biometric:biometric:1.1.0")#' "$G"
 grep -q 'androidx.biometric:biometric' "$G" || { echo "Dépendance biometric non ajoutée"; exit 1; }
+# Suggestions dans la barre du clavier (Android 11+).
+grep -q 'androidx.autofill:autofill' "$G" || sed -i 's#^\(\s*\)implementation("androidx.biometric:biometric:[^"]*")#&\n\1implementation("androidx.autofill:autofill:1.1.0")#' "$G"
+grep -q 'androidx.autofill:autofill' "$G" || { echo "Dépendance autofill non ajoutée"; exit 1; }
 M="$A/src/main/AndroidManifest.xml"
 if ! grep -q CoffreAutofillService "$M"; then
   python3 - "$M" "$HERE/manifest-snippet.xml" <<'PY'
