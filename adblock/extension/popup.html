@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Adblock perso</title>
+<link rel="stylesheet" href="popup.css">
+<header>
+  <h1>Adblock perso</h1>
+  <label class="bascule"><input type="checkbox" id="actif"><span id="etat">Actif</span></label>
+</header>
+<main>
+  <section id="bloc-site">
+    <h2 id="site"></h2>
+    <div class="choix" role="radiogroup" aria-labelledby="site">
+      <label><input type="radio" name="site" value="normal"><span>Normal</span></label>
+      <label><input type="radio" name="site" value="strict"><span>Strict</span></label>
+      <label><input type="radio" name="site" value="pause"><span>Pause</span></label>
+    </div>
+    <p id="aide-site"></p>
+    <button id="recharger" hidden>Recharger la page</button>
+  </section>
+  <section>
+    <h2>Pour tous les sites</h2>
+    <label class="ligne"><input type="checkbox" id="strict"><span>Mode strict partout<small>Aucun script, cadre ni envoi vers un autre site. Certaines pages ne marcheront plus.</small></span></label>
+    <label class="ligne"><input type="checkbox" id="cookies"><span>Bloquer les cookies tiers<small>À décocher si une connexion « avec Google » échoue.</small></span></label>
+    <label class="ligne"><input type="checkbox" id="navigateur"><span>Limiter les envois du navigateur<small>Préchargement, correcteur en ligne, pub intégrée, IP locale.</small></span></label>
+    <label class="ligne"><input type="checkbox" id="suggestions"><span>Couper les suggestions de recherche<small>Ta frappe dans la barre d'adresse n'est plus envoyée en direct.</small></span></label>
+  </section>
+  <p id="erreur" role="alert" hidden></p>
+</main>
+<footer id="infos"></footer>
+<script type="module" src="popup.js"></script>
+</html>

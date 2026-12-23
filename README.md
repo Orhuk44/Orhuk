@@ -55,6 +55,9 @@ l'identifiant et le mot de passe sont remplis dès l'ouverture de la page. S'il 
 apparaît dans le champ et un menu propose les comptes. Rien n'est jamais écrasé si tu as déjà tapé quelque chose.
 L'option se désactive dans les options de l'extension.
 
+## Adblock perso
+Le dossier [`adblock/`](adblock/README.md) contient une extension séparée qui bloque pubs et traqueurs en local (Brave, Chrome, Opera).
+
 ## Raccourcis clavier
 | Raccourci | Action |
 |---|---|
